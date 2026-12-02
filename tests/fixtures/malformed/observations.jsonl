@@ -25,3 +25,5 @@
 {"observation_id": "o25", "visit_id": "v03", "measure": "fvc", "value": 250000, "unit": "ml"}
 {"observation_id": "o26", "visit_id": "v04", "measure": "fvc", "value": 2.1
 {"observation_id": "o27", "visit_id": "v02", "measure": "fvc_percent_predicted", "value": 68, "unit": "%"}
+{"observation_id": "o05", "visit_id": "v02", "measure": "fvc_percent_predicted", "value": null, "unit": "%"}
+{"observation_id": "o22", "visit_id": "v02", "measure": "fev1", "value": 1.8, "unit": "L"}

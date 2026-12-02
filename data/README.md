@@ -60,6 +60,12 @@ regardless, because real exports do not.
 An observation that is absent from the file means *not collected*; an observation present
 with `null` means *collected and missing*. The ETL counts the latter and stores neither.
 
+Duplicate policy at a glance: a repeated `*_id`, or a second record for the same
+`(visit_id, measure)`, is a duplicate. First occurrence wins, in file order, and duplicates are
+counted as both `duplicates` and `rejected` so `records = accepted + rejected` always holds.
+A duplicate of a `null` or an already-rejected record is still a duplicate. Validation runs
+before the slot check, so a malformed record is never mislabelled as a duplicate.
+
 ## Deliberate edge cases
 
 The generator bakes these in so downstream milestones have something to test against:

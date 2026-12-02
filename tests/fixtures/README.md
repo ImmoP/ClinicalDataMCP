@@ -8,11 +8,14 @@ files means recomputing the expectations in `tests/test_etl.py`**.
 
 Known facts:
 
-- 2 IPF patients (p01, p02); FVC values 2.5, 2.4 (2400 ml), 3.1 → mean 2.6667 L
+- 2 IPF patients (p01, p02), 3 IPF visits, mean FVC % predicted (70 + 82 + 68) / 3
 - 2 FVC milli-litre records (o04, o10) that must convert to 2.4 and 2.1 L
-- 1 explicit missing observation (o05)
+- 1 explicit missing observation (o05), followed by o19 with a real value for the same
+  (visit, measure) slot, which must still be stored
 
 ## `malformed/`
 
-A superset of `clean/` plus deliberately bad records, one per rejection reason. Tests assert
-the exact rejection counts. Nothing here is real patient data.
+A superset of `clean/` plus deliberately bad records, one per rejection reason, and duplicates
+of three kinds: an accepted record (o01), a null record (o05) and an invalid record (o22), all
+of which must be reported as `duplicate`. Tests assert the exact rejection counts: 23 rejections
+across 4 sources, 7 of them duplicates. Nothing here is real patient data.

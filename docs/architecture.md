@@ -67,7 +67,8 @@ synthetic CSV/JSON  ->  ETL  ->  SQLite (normalized)  ->  read-only DB view
 2. Validate each record against explicit rules; normalise identifiers, category labels and
    units (`ml` → `L`, `SSc_ILD` → `SSc-ILD`).
 3. Classify every record as accepted, rejected (with a reason code) or duplicate. Missing
-   observations are counted separately and are not rejections.
+   observations are counted separately and are not rejections. A `null` value never occupies
+   the `(visit_id, measure)` slot, so a later real value for it is still stored.
 4. Insert the accepted rows into a temporary database, commit, then `os.replace` it over the
    target. A fatal error (missing file, missing column, SQLite failure) removes the temporary
    file and leaves any previous database untouched.
@@ -79,10 +80,11 @@ Policies, in full:
 
 - **Rejections are recorded, never dropped.** Each carries source, record id and reason; the
   report keeps the first 500 with a truncation count.
-- **Duplicates: first occurrence wins**, deterministically, by source order. They are counted
-  as duplicates *and* as rejections, so `records = accepted + rejected`.
-- **Missing is not invalid.** A `null` observation value is counted, not inserted, and does not
-  occupy the `(visit, measure)` slot.
+- **Duplicates: first occurrence wins**, deterministically, by source order. A repeated id is a
+  duplicate even if the first copy was `null` or invalid; a second record for the same
+  `(visit_id, measure)` is one too. Validation runs before the slot check so malformed rows are
+  never mislabelled. Duplicates count as duplicates *and* as rejections, so
+  `records = accepted + rejected`.
 - **Fatal means nothing written.** Source-level problems abort before any database work.
 
 ## Security boundary at this milestone

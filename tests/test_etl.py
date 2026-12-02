@@ -132,11 +132,11 @@ def test_malformed_records_are_rejected_and_reported(tmp_path: Path) -> None:
     db = tmp_path / "malformed.sqlite3"
     report = build(MALFORMED, db)
 
-    assert report["rejected_records"] == 21
+    assert report["rejected_records"] == 23
     assert report["sources"]["sites.csv"]["rejected"] == 1
     assert report["sources"]["patients.csv"]["rejected"] == 6
     assert report["sources"]["visits.jsonl"]["rejected"] == 6
-    assert report["sources"]["observations.jsonl"]["rejected"] == 8
+    assert report["sources"]["observations.jsonl"]["rejected"] == 10
 
     by_reason = {item["reason"] for item in report["rejections"]}
     assert {
@@ -173,10 +173,26 @@ def test_duplicates_count_as_rejections_and_first_record_wins(tmp_path: Path) ->
 
     assert report["sources"]["patients.csv"]["duplicates"] == 1
     assert report["sources"]["visits.jsonl"]["duplicates"] == 2
-    assert report["sources"]["observations.jsonl"]["duplicates"] == 2
+    assert report["sources"]["observations.jsonl"]["duplicates"] == 4
     assert report["sources"]["patients.csv"]["records"] == 10
     assert report["sources"]["patients.csv"]["accepted"] == 4
     assert report["sources"]["patients.csv"]["rejected"] == 6
+
+
+def test_repeated_id_is_duplicate_even_when_first_copy_was_null_or_invalid(tmp_path: Path) -> None:
+    db = tmp_path / "malformed.sqlite3"
+    report = build(MALFORMED, db)
+
+    reasons = {
+        (item["record"], item["reason"])
+        for item in report["rejections"]
+        if item["source"] == "observations.jsonl"
+    }
+    # o05 (null) and o22 (invalid measure) reappear verbatim; both count as duplicates.
+    assert ("o05", "duplicate") in reasons
+    assert ("o22", "duplicate") in reasons
+    assert ("o05", "invalid_value") not in reasons
+    assert report["missing_observations"] == 1
 
 
 def test_missing_source_file_is_fatal_and_leaves_no_database(tmp_path: Path) -> None:

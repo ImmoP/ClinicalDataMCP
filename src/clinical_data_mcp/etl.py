@@ -8,7 +8,9 @@ Policies
 - **Rejections are recorded, never dropped.** Every malformed record lands in the data-quality
   report with a reason code; the build still succeeds and loads the valid remainder.
 - **Duplicates: first occurrence wins.** Source order is fixed by the input files, so the
-  surviving record is deterministic. Later copies are counted and rejected as ``duplicate``.
+  surviving record is deterministic. A repeated id is a duplicate even when the first copy was
+  a null or an invalid record; a second record for the same ``(visit_id, measure)`` is one too.
+  Duplicates are counted as duplicates *and* as rejections, so records = accepted + rejected.
 - **Missing is not invalid.** An observation with an explicit ``null`` value is counted as a
   missing observation and not inserted; it does not occupy the ``(visit_id, measure)`` slot, so
   a later record with a real value for the same measurement is still accepted.
@@ -332,7 +334,8 @@ def _collect_observations(
 ) -> tuple[list[dict[str, object]], int, int]:
     stats = collector.stats["observations.jsonl"]
     accepted: dict[str, dict[str, object]] = {}
-    seen_slots: set[tuple[str, str]] = set()
+    seen_ids: set[str] = set()
+    filled_slots: set[tuple[str, str]] = set()
     missing = 0
     conversions = 0
     for row in rows:
@@ -342,10 +345,12 @@ def _collect_observations(
                 "observations.jsonl", row.get("observation_id"), "invalid_observation_id"
             )
             continue
-        if observation_id in accepted:
+        # A repeated id is a duplicate even when the first copy was null or rejected.
+        if observation_id in seen_ids:
             stats.duplicates += 1
             collector.reject("observations.jsonl", observation_id, "duplicate")
             continue
+        seen_ids.add(observation_id)
         visit_id = _identifier(row.get("visit_id"))
         if visit_id not in known_visits:
             collector.reject("observations.jsonl", observation_id, "unknown_visit")
@@ -357,6 +362,7 @@ def _collect_observations(
 
         raw_value = row.get("value")
         if raw_value is None or (isinstance(raw_value, str) and not raw_value.strip()):
+            # Missing is not invalid, and a null never fills the slot: a later real value wins.
             missing += 1
             continue
         value = _number(raw_value)
@@ -383,11 +389,11 @@ def _collect_observations(
         if not low <= value <= high:
             collector.reject("observations.jsonl", observation_id, "value_out_of_range")
             continue
-        if (visit_id, measure) in seen_slots:
+        # After validation, so a malformed row is never reported as a mere duplicate.
+        if (visit_id, measure) in filled_slots:
             stats.duplicates += 1
             collector.reject("observations.jsonl", observation_id, "duplicate_visit_measure")
             continue
-
         accepted[observation_id] = {
             "observation_id": observation_id,
             "visit_id": visit_id,
@@ -395,7 +401,7 @@ def _collect_observations(
             "value": value,
             "unit": unit,
         }
-        seen_slots.add((visit_id, measure))
+        filled_slots.add((visit_id, measure))
     stats.accepted = len(accepted)
     return [accepted[key] for key in sorted(accepted)], missing, conversions
 
