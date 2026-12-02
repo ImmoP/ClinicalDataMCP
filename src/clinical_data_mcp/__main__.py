@@ -12,6 +12,7 @@ from clinical_data_mcp.synthetic import DEFAULT_SEED, generate
 DEFAULT_SOURCE_DIR = Path("data/source")
 DEFAULT_DB_PATH = Path("data/build/clinical.sqlite3")
 DEFAULT_REPORT_PATH = Path("data/build/data_quality.json")
+DEFAULT_AUDIT_PATH = Path("data/build/audit.jsonl")
 
 
 def _parser() -> argparse.ArgumentParser:
@@ -36,6 +37,24 @@ def _parser() -> argparse.ArgumentParser:
 
     serve_parser = commands.add_parser("serve", help="Serve read-only MCP tools over stdio")
     serve_parser.add_argument("--db", type=Path, default=DEFAULT_DB_PATH)
+    serve_parser.add_argument(
+        "--profile",
+        choices=("restricted", "evaluator"),
+        default="restricted",
+        help="operator-configured access profile (default: restricted)",
+    )
+    serve_parser.add_argument(
+        "--min-cohort",
+        type=int,
+        default=10,
+        help="minimum distinct contributing patients for a disclosed cell (default: 10)",
+    )
+    serve_parser.add_argument(
+        "--audit-log",
+        type=Path,
+        default=DEFAULT_AUDIT_PATH,
+        help="JSONL audit log path (default: data/build/audit.jsonl)",
+    )
     return parser
 
 
@@ -62,8 +81,16 @@ def main(argv: list[str] | None = None) -> int:
 
     if args.command == "serve":
         from clinical_data_mcp.server import main as serve
+        from clinical_data_mcp.server import settings_from_cli
 
-        return serve(args.db)
+        return serve(
+            settings_from_cli(
+                db_path=args.db,
+                profile=args.profile,
+                min_cohort=args.min_cohort,
+                audit_path=args.audit_log,
+            )
+        )
 
     parser.print_help()
     print(f"\nclinical-data-mcp {__version__}")

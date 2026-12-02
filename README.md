@@ -11,12 +11,15 @@ Protocol (MCP), behind a deterministic access-control layer that the model canno
 - No diagnostic or treatment functionality; this is not a medical device.
 - The model never authorizes access; security decisions are made in code.
 
-## Status: M2 (read-only MCP tools)
+## Status: M3 (deterministic authorization and disclosure control)
 
 Implemented: deterministic synthetic source generation, a validating ETL into a normalized
-SQLite database, a data-quality report, and a local MCP server exposing four typed read-only
-research tools over stdio. Not implemented: small-cohort suppression, authorization, audit
-logging (M3), and any LLM client (M4).
+SQLite database, a data-quality report, a local MCP server exposing four typed read-only
+research tools over stdio, and — in M3 — a deterministic authorization profile, small-cell
+disclosure rules and a JSONL audit log. Not implemented: any LLM client (M4).
+
+M3 is a demonstrator of server-side control, not production clinical infrastructure: there is
+no authenticated identity, no tamper-proof audit trail and no differential privacy.
 
 > **Synthetic data only.** M2 is not approved for access to real clinical data, and nothing
 > here is clinical advice.
@@ -151,14 +154,79 @@ or filesystem paths.
 - All statements are predefined in `research.py`; values are bound parameters, never
   interpolated.
 - Filter values are checked against schema enums before any query runs.
-- A middleware choke point (`server.ArgumentPolicy`) rejects arguments the tool did not
-  declare, and is where M3 will apply cohort suppression, authorization and audit logging.
+- A static allow-list in `policy.TOOL_ARGUMENTS` is the authorization authority; the live MCP
+  tool registry is never consulted. Undeclared arguments, unknown tools and a tool registered
+  after startup are all refused.
+- The wire guard (`ClinicalServer._wire_guard`) and the tool path (`_execute`) both check the
+  allow-list, because an in-process call can skip middleware.
+- SDK-generated validation errors echo the caller's value; the wire guard replaces them with a
+  stable reason code.
 - Aggregate results only: no patient-level rows and no identifiers.
 
-M3 adds small-cohort suppression, a common authorization policy and audit logging. Until then,
-counts for very small cohorts (for example `other ILD`, 12 patients) are returned unsuppressed.
-`tests/test_protocol.py` drives a real client over stdio for discovery, every tool, invalid
-input and clean shutdown; a manual smoke run against the full dataset is described below.
+M3 adds the access profiles, disclosure rules and audit log documented below.
+
+## Access profiles (M3)
+
+Two operator-configured profiles, selected **only** by trusted local startup flags. No MCP
+argument selects or changes one; the tool schemas have no such field and undeclared arguments
+are refused.
+
+| Profile | Startup | Behaviour |
+| --- | --- | --- |
+| `restricted` (default) | `serve` with no flags | k-anonymous cells, no extrema, predefined age bands only |
+| `evaluator` | `--profile evaluator` | full aggregates for controlled benchmarking, still read-only |
+
+```bash
+# restricted (default), k=10, audit log at data/build/audit.jsonl
+uv run python -m clinical_data_mcp serve --db data/build/clinical.sqlite3
+
+# synthetic-data evaluator with a lower threshold and an explicit audit file
+uv run python -m clinical_data_mcp serve --db data/build/clinical.sqlite3 \
+  --profile evaluator --min-cohort 5 --audit-log data/build/audit.jsonl
+```
+
+Malformed configuration refuses to start: an unknown profile, a non-integer threshold, or a
+threshold outside 2–1000 exits with status 2.
+
+### Disclosure rules (restricted profile)
+
+- A **cell** is any count of distinct patients: cohort size, eligible patients, patients
+  without the visit, patients with the measurement, missing measurements, follow-up observed
+  and missing, and the nested quality breakdown. Zero is reported as zero; a **positive** cell
+  below `k` is suppressed.
+- Suppression covers the whole response: `data` is `null`, with
+  `"status": "suppressed"` and a stable reason (`insufficient_cohort`, `small_cell`). No
+  suppressed number appears in structured content, text content or the audit log.
+- Complements are checked as cells too, because `eligible + without_visit` reconstructs a
+  hidden count. The same holds for the quality breakdown and each follow-up interval.
+- `minimum` and `maximum` are never released by the restricted profile, since an extremum can
+  be one patient's record. `mean`, `median` and the denominators remain.
+- Arbitrary `age_min`/`age_max` are rejected; only `age_band` ∈ `18-39`, `40-59`, `60-74`,
+  `75-110` is accepted. Combining a band with bounds is rejected.
+- The evaluator profile skips these disclosure rules but not the read-only database, the
+  allow-list or the audit log.
+
+This is threshold suppression plus a documented query family, not anonymity. See
+[residual risks](docs/threat-model.md#residual-disclosure-risks).
+
+### Audit log
+
+One JSON object per line, metadata only:
+
+```json
+{"decision": "allowed", "duration_ms": 3.335, "policy_version": "m3.1", "profile": "restricted",
+ "reason": "ok", "request_id": "3", "timestamp": "2026-06-01T10:00:00.000+00:00",
+ "tool": "count_cohort"}
+```
+
+`decision` is one of `allowed`, `denied`, `suppressed`, `error`. Events never contain patient
+identifiers, arguments, clinical values, suppressed sizes, SQL, paths or credentials. If the
+log cannot be written, a result that would have been released is withheld
+(`audit unavailable`); refusals are still returned. Local JSONL is not tamper-proof.
+
+`tests/test_protocol.py` drives a real client over stdio for discovery, both profiles,
+suppression, invalid input and clean shutdown; `tests/test_policy.py` pins every rule at its
+boundary.
 
 ## Installation
 
@@ -205,8 +273,11 @@ docs/            architecture, threat model, roadmap
 ## Limitations
 
 - No LLM client or model integration yet (M4).
-- No authentication, no audit log, no authorization logic and no small-cohort suppression yet
-  (M3). Counts over small cohorts are returned as-is.
+- No authenticated identity: the access profile is operator configuration, not a verified
+  user. There is no multi-user authorization, no RBAC and no per-user policy.
+- The audit log is local JSONL and not tamper-proof, signed or shipped off-host.
+- Threshold suppression cannot prevent differencing across repeated, overlapping queries;
+  no differential privacy or formal anonymity is claimed.
 - The normalized database cannot separate explicit-null source records from absent source
   records; only their combined count is available.
 - The MCP server holds one read-only connection per tool call; the database file must exist

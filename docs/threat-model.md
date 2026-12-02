@@ -1,9 +1,7 @@
 # Threat model
 
-Status: M2. The dataset, ETL and read-only MCP server exist. Model-facing controls split
-across M2 (no SQL/path/shell surface, read-only connection, argument allow-list, sanitized
-errors) and M3 (suppression, authorization, audit). The ETL itself is offline batch code and
-is not exposed to the model.
+Status: M3. The dataset, ETL, read-only MCP server, authorization policy, disclosure rules and
+audit log exist. The ETL is offline batch code and is not exposed to the model.
 
 Scope: a single-user, local-only demonstrator over synthetic data. Out of scope:
 multi-tenant hosting, real clinical data, regulatory compliance claims.
@@ -21,16 +19,19 @@ multi-tenant hosting, real clinical data, regulatory compliance claims.
 | # | Threat | Control | Milestone | Residual risk |
 | --- | --- | --- | --- | --- |
 | T1 | Model generates SQL to widen its access | No SQL in tool inputs; server owns all statements; `research.py` holds predefined parameterized SQL | M2 | New tools could widen scope if reviewed carelessly |
-| T2 | Prompt injection inside a data field steers the model | Tool results wrapped and labelled as data; no instruction channel; deterministic tool dispatch | M3 | Model may still be influenced in its prose output |
-| T3 | Small-cohort re-identification | Minimum cell size, suppression, no free-form filters on quasi-identifiers | M3 | Repeated queries can triangulate; documented, not solved |
+| T2 | Prompt injection inside a data field steers the model | Tool results are labelled data; no instruction channel; deterministic dispatch; every result passes the same release path | M2/M3 | Model may still be influenced in its prose output |
+| T3 | Small-cohort re-identification | Minimum cell size `k` (default 10) on distinct patients, complementary cells checked, entire response suppressed, extrema withheld, predefined age bands only | M3 | Repeated/overlapping queries can still difference a value out; see below |
 | T4 | Model reaches the filesystem or a shell | No such tools exist; server has no exec path; database path comes only from `serve --db` | M2 | Operator runs the server locally with own privileges |
-| T5 | Model output treated as an authorization decision | Policy evaluated in code before the query runs; `ArgumentPolicy` is the single middleware choke point for every tool call | M2 (hook) / M3 (full policy) | None if enforced at one choke point |
+| T5 | Model output treated as an authorization decision | Static allow-list in `policy.TOOL_ARGUMENTS`; checked in the wire guard and again in `_execute`; the live registry is never the authority | M3 | None while both checks stay in the single `_execute` path |
 | T6 | Database mutated at runtime | `connect_readonly` opens `mode=ro` with foreign keys on; ETL builds into a temp file and atomically replaces the DB | M1 (connection), M3 (permissions) | Operator can edit the file offline |
 | T11 | ETL silently discards malformed or duplicate records | Every rejection recorded with source, record and reason in the report; duplicates counted; fatal errors abort with nothing written | M1 | Report capped at 500 listed rejections (truncation counted) |
-| T7 | Audit log leaks raw records | Log tool name, parameter hash, row count, suppression flag only | M3 | Parameters may still be identifying if the schema allows it |
+| T7 | Audit log leaks raw records | Events hold timestamp, request id, tool, profile, policy version, decision, reason code and duration only: no identifiers, arguments, results or suppressed sizes | M3 | Local file, not tamper-proof |
 | T8 | Exfiltration via network | Runtime binds loopback only; no telemetry; no cloud SDKs | M4 | Host-level egress control is the operator's job |
 | T9 | Path traversal through dataset names | There is no dataset-name input; one database is fixed at startup, and no tool takes a path | M2 | None: no path-shaped input exists |
-| T12 | Model smuggles undeclared arguments or an unsupported enum value | JSON Schema validation plus middleware allow-list; enum membership checked in `Filters` and query functions | M2 | Repeated valid queries can still enumerate cohorts; addressed in M3 |
+| T12 | Model smuggles undeclared arguments or an unsupported enum value | JSON Schema validation plus the static allow-list at the wire and in `_execute`; enum membership checked in `Filters` | M3 | Repeated valid queries can still enumerate cohorts within policy |
+| T14 | SDK validation errors echo caller-supplied values | The wire guard detects SDK-generated error text and replaces it with a stable reason code | M3 | Server-authored messages remain, and are chosen to carry no data |
+| T15 | A tool registered after startup bypasses policy | Authorization is a static table, not the registry; unknown names are denied | M3 | Requires code change plus restart |
+| T16 | Result released while the audit record failed | `audit.write` raises before return; the tool fails closed with `audit unavailable` | M3 | Refusals still return even if the log is down |
 | T13 | Internal detail leaks through tool errors | Expected failures raise `ToolError` with a short message; SQL, stack traces and filesystem paths are withheld | M2 | Unexpected SDK-level failures return a generic message with no detail |
 | T10 | Denial of service via huge aggregates | Row caps, query time budget, result size limit | M3 | Local process; impact limited to the operator |
 
@@ -45,9 +46,45 @@ enum and injection-like inputs, read-only enforcement, empty cohorts and identif
 schemas, all four tools, malformed and unknown arguments, undeclared arguments, corrupt
 database errors, and clean shutdown.
 
+M3 evidence: `tests/test_policy.py` covers k boundaries (0, 1, k−1, k), contributor counts,
+missing/follow-up subgroups, complementary cells, extrema withholding, nested quality
+breakdowns, age-band rules, unknown and late-registered tools, malformed configuration, audit
+content and the fail-closed audit path. `tests/test_protocol.py` exercises the restricted and
+evaluator profiles over real stdio in both structured and text representations.
+
 M5 evaluates the rest: adversarial prompts attempting SQL, path access, cohort enumeration and
 log leakage; verification that suppression triggers at the boundary; and a usability pass over
 the tool descriptions.
+
+## Residual disclosure risks
+
+These are accepted for the MVP and are **not** solved:
+
+1. **Differencing.** Two allowed queries whose cohorts differ by one patient expose that
+   patient's contribution from released means or medians. Threshold suppression bounds the
+   size of a directly released cell, not the number of queries.
+2. **Overlapping cohorts.** Intersecting disease group, site, sex and age band still allows
+   many overlapping partitions; pairwise subtraction can isolate a small cell that was never
+   released directly.
+3. **Auxiliary information.** Known patient counts from outside the system (registries, prior
+   knowledge) can convert a suppressed complement into a known value.
+4. **Exact statistics.** Means and medians are released to full precision for permitted cells;
+   they are not perturbed.
+5. **No state.** The server keeps no query history, so it cannot rate-limit or track cumulative
+   disclosure; the audit log records calls but does not enforce a budget.
+6. **Operator trust.** Both the profile and the audit destination are startup configuration; an
+   operator who chooses `evaluator` disables the disclosure rules.
+
+No differential privacy, no formal anonymity guarantee and no protection against an operator
+with database access is claimed.
+
+## Demonstration versus production
+
+This demonstrator has no authenticated identity, no per-user entitlement, no consent or
+purpose-of-use enforcement, no tamper-proof audit, no retention policy and no data-use
+agreement. Production clinical infrastructure would add authenticated RBAC, a governed
+disclosure-control service, signed and centralised audit, query budgeting and privacy review.
+Nothing here is certified.
 
 ## Explicit non-claims
 

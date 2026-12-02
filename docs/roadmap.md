@@ -42,12 +42,20 @@ runtime calls; ruff and pytest green.
 
 Not in M2: LLM client, UI, authorization, audit logging, small-cohort suppression.
 
-## M3: Security and privacy controls
+## M3: Security and privacy controls (done)
 
-Parameter allow-lists, small-cell suppression, audit logging without raw records, fail-closed
-error handling, adversarial tests for each threat in `docs/threat-model.md`. M2 already places
-the choke point (`server.ArgumentPolicy`) and predefined SQL so M3 can enforce a common policy
-before any result is released.
+Delivered: two operator-configured access profiles (restricted by default); static tool and
+argument allow-list as the authorization authority; `k`-anonymous cell suppression with
+complementary-cell checks, extrema withheld and predefined age bands; structured suppression
+status; JSONL audit logging with fail-closed release; sanitized error text at both the wire and
+the tool path; and adversarial tests at each boundary.
+
+Acceptance criteria: authorization covers every tool; the restricted profile is default; model
+output cannot change policy; thresholds are enforced on distinct patients; suppressed values
+are absent from structured and text content; unknown tools fail closed; required audit failures
+prevent disclosure; the database remains read-only; protocol tests and ruff pass.
+
+Still open by design: repeated-query differencing, authenticated identity, tamper-proof audit.
 
 ## M4: Local LLM integration
 

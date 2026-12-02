@@ -29,6 +29,13 @@ from clinical_data_mcp.schema import (
 
 MIN_AGE = 18
 MAX_AGE = 110
+# Predefined age bands: the restricted profile may only use these, never arbitrary intervals.
+AGE_BANDS: dict[str, tuple[int, int]] = {
+    "18-39": (18, 39),
+    "40-59": (40, 59),
+    "60-74": (60, 74),
+    "75-110": (75, 110),
+}
 
 
 class InvalidArgument(ValueError):
@@ -44,6 +51,7 @@ class Filters:
     sex: str | None = None
     age_min: int | None = None
     age_max: int | None = None
+    age_band: str | None = None
 
     def __post_init__(self) -> None:
         if self.disease_group is not None and self.disease_group not in DISEASE_GROUPS:
@@ -55,19 +63,29 @@ class Filters:
                 raise InvalidArgument(f"{name} must be between {MIN_AGE} and {MAX_AGE}")
         if self.age_min is not None and self.age_max is not None and self.age_min > self.age_max:
             raise InvalidArgument("age_min must be <= age_max")
+        if self.age_band is not None:
+            if self.age_band not in AGE_BANDS:
+                raise InvalidArgument("age_band must be one of: " + ", ".join(AGE_BANDS))
+            if self.age_min is not None or self.age_max is not None:
+                raise InvalidArgument("age_band cannot be combined with age_min or age_max")
+            low, high = AGE_BANDS[self.age_band]
+            object.__setattr__(self, "age_min", low)
+            object.__setattr__(self, "age_max", high)
 
     def applied(self) -> dict[str, object]:
-        return {
-            name: value
-            for name, value in (
-                ("disease_group", self.disease_group),
-                ("site_id", self.site_id),
-                ("sex", self.sex),
-                ("age_min", self.age_min),
-                ("age_max", self.age_max),
-            )
-            if value is not None
-        }
+        applied: dict[str, object] = {}
+        for name in ("disease_group", "site_id", "sex"):
+            value = getattr(self, name)
+            if value is not None:
+                applied[name] = value
+        if self.age_band is not None:
+            applied["age_band"] = self.age_band
+        else:
+            for name in ("age_min", "age_max"):
+                value = getattr(self, name)
+                if value is not None:
+                    applied[name] = value
+        return applied
 
 
 @contextmanager
@@ -141,6 +159,7 @@ class DataQualitySummaryResult(TypedDict):
     expected_observations: int
     missing_observations_at_existing_visits: int
     stored_observations_by_measure: dict[str, int]
+    patients_with_measure: dict[str, int]
     by_visit_type: list[VisitTypeQuality]
     explicit_null_split_available: bool
     notes: list[str]
@@ -304,6 +323,13 @@ def data_quality_summary(connection: sqlite3.Connection) -> DataQualitySummaryRe
             "SELECT measure, count(*) FROM observations GROUP BY measure ORDER BY measure"
         ).fetchall()
     }
+    patients_with_measure = {
+        row[0]: row[1]
+        for row in connection.execute(
+            "SELECT o.measure, count(DISTINCT v.patient_id) FROM observations o "
+            "JOIN visits v ON v.visit_id = o.visit_id GROUP BY o.measure ORDER BY o.measure"
+        ).fetchall()
+    }
     by_visit_type: list[VisitTypeQuality] = []
     for visit_type in VISIT_TYPES:
         n_visits, n_patients, n_obs = connection.execute(
@@ -332,6 +358,7 @@ def data_quality_summary(connection: sqlite3.Connection) -> DataQualitySummaryRe
         "expected_observations": 3 * visits,
         "missing_observations_at_existing_visits": 3 * visits - observations,
         "stored_observations_by_measure": stored_by_measure,
+        "patients_with_measure": patients_with_measure,
         "by_visit_type": by_visit_type,
         "explicit_null_split_available": False,
         "notes": [
