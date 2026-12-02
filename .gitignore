@@ -12,4 +12,7 @@ htmlcov/
 .env.*
 *.db
 *.sqlite3
+data/source/
+data/build/
+data_quality.json
 models/

@@ -3,7 +3,7 @@
 Each milestone is done when its acceptance criteria hold and CI is green. Later
 milestones are deliberately vague until the data schema is fixed in M1.
 
-## M0: Repository foundation (current)
+## M0: Repository foundation (done)
 
 Deliverables: packaging with a locked dependency set, src layout, smoke test, CI, and the
 design documents (architecture, threat model, this file, data strategy).
@@ -17,10 +17,15 @@ Acceptance criteria:
 - No runtime dependencies; no credentials; no network calls at runtime.
 - Documentation matches the implemented code.
 
-## M1: Synthetic clinical dataset and ETL
+## M1: Synthetic clinical dataset and ETL (done)
 
-Seeded generator for synthetic patients, encounters, diagnoses and PFT results; deterministic
-ETL into a normalized SQLite file; schema documented; row-count fixtures for tests.
+Delivered: seeded generator for 3 sites, 500 patients and longitudinal PFT measures; validating
+ETL into a normalized SQLite file with explicit rejection and duplicate policies; data-quality
+report; CLI (`generate`, `build`, `report`); fixtures and tests.
+
+Acceptance criteria: end-to-end generation and build; reproducible database contents; all
+relational constraints hold; invalid data handled explicitly and never silently dropped;
+milli-litre conversion correct; verifiable quality statistics; ruff and pytest green.
 
 ## M2: Typed read-only MCP tools
 

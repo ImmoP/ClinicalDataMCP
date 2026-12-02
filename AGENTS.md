@@ -27,6 +27,15 @@ Read `README.md`, `docs/architecture.md` and `docs/roadmap.md` before changing c
 
 ## Verification
 
+The M1 data pipeline is exercised by:
+
+```bash
+uv run python -m clinical_data_mcp generate
+uv run python -m clinical_data_mcp build
+uv run python -m clinical_data_mcp report
+```
+
+
 ```bash
 uv sync --locked
 uv run ruff check .

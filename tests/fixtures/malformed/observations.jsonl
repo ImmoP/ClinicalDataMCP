@@ -1,0 +1,27 @@
+{"observation_id": "o01", "visit_id": "v01", "measure": "fvc", "value": 2.5, "unit": "L"}
+{"observation_id": "o02", "visit_id": "v01", "measure": "fvc_percent_predicted", "value": 70.0, "unit": "%"}
+{"observation_id": "o03", "visit_id": "v01", "measure": "dlco_percent_predicted", "value": 55.0, "unit": "%"}
+{"observation_id": "o04", "visit_id": "v02", "measure": "fvc", "value": 2400, "unit": "ml"}
+{"observation_id": "o05", "visit_id": "v02", "measure": "fvc_percent_predicted", "value": null, "unit": "%"}
+{"observation_id": "o06", "visit_id": "v02", "measure": "dlco_percent_predicted", "value": 52.0, "unit": "%"}
+{"observation_id": "o07", "visit_id": "v03", "measure": "fvc", "value": 3.1, "unit": "L"}
+{"observation_id": "o08", "visit_id": "v03", "measure": "fvc_percent_predicted", "value": 82, "unit": "%"}
+{"observation_id": "o09", "visit_id": "v03", "measure": "dlco_percent_predicted", "value": 76, "unit": "%"}
+{"observation_id": "o10", "visit_id": "v04", "measure": "fvc", "value": 2100, "unit": "ml"}
+{"observation_id": "o11", "visit_id": "v04", "measure": "fvc_percent_predicted", "value": 65, "unit": "%"}
+{"observation_id": "o12", "visit_id": "v04", "measure": "dlco_percent_predicted", "value": 48, "unit": "%"}
+{"observation_id": "o13", "visit_id": "v05", "measure": "fvc", "value": 1.9, "unit": "L"}
+{"observation_id": "o14", "visit_id": "v05", "measure": "fvc_percent_predicted", "value": 55, "unit": "%"}
+{"observation_id": "o15", "visit_id": "v05", "measure": "dlco_percent_predicted", "value": 40, "unit": "%"}
+{"observation_id": "o16", "visit_id": "v06", "measure": "fvc", "value": 2.0, "unit": "L"}
+{"observation_id": "o17", "visit_id": "v06", "measure": "fvc_percent_predicted", "value": 58, "unit": "%"}
+{"observation_id": "o18", "visit_id": "v06", "measure": "dlco_percent_predicted", "value": 43, "unit": "%"}
+{"observation_id": "o19", "visit_id": "v99", "measure": "fvc", "value": 2.2, "unit": "L"}
+{"observation_id": "o01", "visit_id": "v02", "measure": "fvc", "value": 2.6, "unit": "L"}
+{"observation_id": "o21", "visit_id": "v01", "measure": "fvc", "value": 2.4, "unit": "L"}
+{"observation_id": "o22", "visit_id": "v02", "measure": "fev1", "value": 1.8, "unit": "L"}
+{"observation_id": "o23", "visit_id": "v02", "measure": "dlco_percent_predicted", "value": "abc", "unit": "%"}
+{"observation_id": "o24", "visit_id": "v03", "measure": "fvc", "value": 77, "unit": "%"}
+{"observation_id": "o25", "visit_id": "v03", "measure": "fvc", "value": 250000, "unit": "ml"}
+{"observation_id": "o26", "visit_id": "v04", "measure": "fvc", "value": 2.1
+{"observation_id": "o27", "visit_id": "v02", "measure": "fvc_percent_predicted", "value": 68, "unit": "%"}

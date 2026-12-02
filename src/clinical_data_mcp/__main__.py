@@ -1,11 +1,64 @@
-"""Minimal executable entry point: ``python -m clinical_data_mcp``."""
+"""Command line interface: ``python -m clinical_data_mcp <command>``."""
+
+from __future__ import annotations
+
+import argparse
+from pathlib import Path
 
 from clinical_data_mcp import __version__
+from clinical_data_mcp.etl import build, format_summary, load_report
+from clinical_data_mcp.synthetic import DEFAULT_SEED, generate
+
+DEFAULT_SOURCE_DIR = Path("data/source")
+DEFAULT_DB_PATH = Path("data/build/clinical.sqlite3")
+DEFAULT_REPORT_PATH = Path("data/build/data_quality.json")
 
 
-def main() -> int:
-    print(f"clinical-data-mcp {__version__}")
-    print("M0 scaffold: no dataset, tools, security layer or model integration yet.")
+def _parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(
+        prog="clinical-data-mcp",
+        description="Synthetic clinical data generator and ETL (M1).",
+    )
+    parser.add_argument("--version", action="version", version=__version__)
+    commands = parser.add_subparsers(dest="command")
+
+    generate_parser = commands.add_parser("generate", help="Generate synthetic source data")
+    generate_parser.add_argument("--out", type=Path, default=DEFAULT_SOURCE_DIR)
+    generate_parser.add_argument("--seed", type=int, default=DEFAULT_SEED)
+
+    build_parser = commands.add_parser("build", help="Build the SQLite database")
+    build_parser.add_argument("--source", type=Path, default=DEFAULT_SOURCE_DIR)
+    build_parser.add_argument("--db", type=Path, default=DEFAULT_DB_PATH)
+    build_parser.add_argument("--report", type=Path, default=DEFAULT_REPORT_PATH)
+
+    report_parser = commands.add_parser("report", help="Display the data-quality summary")
+    report_parser.add_argument("--report", type=Path, default=DEFAULT_REPORT_PATH)
+    return parser
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = _parser()
+    args = parser.parse_args(argv)
+
+    if args.command == "generate":
+        counts = generate(args.out, seed=args.seed)
+        print(f"Wrote synthetic sources to {args.out} (seed={args.seed})")
+        for name, count in counts.items():
+            print(f"  {name:<22} {count}")
+        return 0
+
+    if args.command == "build":
+        report = build(args.source, args.db, args.report)
+        print(format_summary(report))
+        print(f"\nDatabase: {args.db}")
+        return 0
+
+    if args.command == "report":
+        print(format_summary(load_report(args.report)))
+        return 0
+
+    parser.print_help()
+    print(f"\nclinical-data-mcp {__version__}")
     return 0
 
 
