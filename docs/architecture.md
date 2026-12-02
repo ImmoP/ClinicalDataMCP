@@ -1,7 +1,8 @@
 # Architecture
 
-Status: M3. Synthetic generation, ETL, the SQLite store, the read-only MCP server, the
-deterministic authorization policy and the JSONL audit log exist. Model integration is M4.
+Status: M4. Synthetic generation, ETL, the SQLite store, the read-only MCP server, the
+deterministic authorization policy, the JSONL audit log and a local LLM host exist. The host is
+verified against a mock model endpoint; the live `llama-server` run is outstanding.
 
 ## Goal
 
@@ -30,8 +31,8 @@ synthetic CSV/JSON  ->  ETL  ->  SQLite (normalized)  ->  read-only DB view
 | SQLite store | Single-file database, normalized schema, read-only connection at runtime | M1 | **done**: `schema.py` |
 | Security layer | Cohort suppression, authorization, audit log | M3 | **done**: `policy.py`, `audit.py`, `server.py` |
 | MCP server | Typed tools, JSON Schema inputs/outputs, stdio transport | M2 | **done**: `server.py` |
-| MCP client / host | Local app that registers tools and drives the model | M4 | absent |
-| Local model | Qwen served by llama.cpp over an OpenAI-compatible local endpoint | M4 | absent |
+| MCP client / host | Local app that registers tools and drives the model | M4 | **done**: `host.py`, `ask.py` |
+| Local model | Qwen served by llama.cpp over an OpenAI-compatible local endpoint | M4 | operator-provided; live run outstanding |
 
 ## Trust boundaries
 
@@ -218,11 +219,46 @@ byte-reproducible. Missing visits, missing observations, milli-litre FVC exports
 `tests/fixtures/malformed/`. Full detail in [../data/README.md](../data/README.md); schema in
 [../data/schema.md](../data/schema.md).
 
-## Local LLM integration strategy
+## Local LLM host (M4)
 
-llama.cpp serves a quantized Qwen model on `127.0.0.1`. The MCP client is a thin local
-script that presents the tool list to the model, dispatches calls, and returns results.
-No framework; the model's role is limited to tool selection and text summarization.
+Three modules, each with one job:
+
+| Module | Responsibility |
+| --- | --- |
+| `model_api.py` | Loopback-only `/chat/completions` and `/models` client; no redirects, no proxies, capped response size |
+| `host.py` | Bounded tool loop: discovery, proposal validation, MCP execution, evidence rendering |
+| `ask.py` | `ask` (one question) and `probe` (capability report) CLI commands |
+
+```
+question -> Host.ask
+  -> tools/list                      (the only tool vocabulary the model sees)
+  -> ModelClient.complete(tools)     (native `tool_calls`)
+  -> validate name + JSON Schema     (undeclared fields refused)
+  -> ClientSession.call_tool         (real MCP stdio; server applies policy + audit)
+  -> Evidence + deterministic fields -> prose from the model
+```
+
+Trust boundaries:
+
+- **Model -> host.** Only structured `tool_calls` are read. Prose is never parsed for a tool
+  name or arguments, and the model cannot choose tools the server did not advertise.
+- **Host -> MCP server.** The host is a normal MCP client. It cannot set the profile, the
+  threshold, the audit path or the database path, and it does not import the query layer.
+- **MCP server -> host.** Results are data. The host labels them as untrusted, reads only the
+  structured envelope and the server's marker, and renders the numbers itself.
+
+Termination is bounded: at most six tool calls, at most three malformed proposals, one model
+timeout per turn, and a 120 s cap on the whole question. A `denied` or `suppressed` result ends
+the loop; the host never re-phrases a refused request.
+
+### Tool-calling evidence
+
+The probe (`python -m clinical_data_mcp probe`) reports endpoint models, reachability and
+whether a tool-augmented request returns `tool_calls`. That is the only mechanism used. There
+is no constrained-decoding library and no grammar, so a model that cannot emit native tool
+calls produces prose and no evidence, rather than guessed numbers.
+
+## Local LLM integration strategy
 
 ## Out of scope
 

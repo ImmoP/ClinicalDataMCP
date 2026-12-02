@@ -326,7 +326,14 @@ def test_audit_events_contain_no_sensitive_values(db: Path, tmp_path: Path) -> N
     audit = tmp_path / "audit.jsonl"
     server = build_server(Settings(db, Policy(RESTRICTED, 2), AuditLog(audit)))
     _call(server, "summarize_measure", {"measure": "fvc", "visit_type": "baseline"})
-    text = audit.read_text()
+    # Timestamps and durations are incidental digits, so check the semantic fields only.
+    fields = {
+        key: value
+        for event in (json.loads(line) for line in audit.read_text().splitlines())
+        for key, value in event.items()
+        if key not in ("timestamp", "duration_ms", "request_id")
+    }
+    text = json.dumps(fields)
     for forbidden in ("p01", "v01", "o01", "2.48", "1.9", "3.18", str(tmp_path), "SELECT"):
         assert forbidden not in text
 
@@ -342,9 +349,10 @@ def test_required_audit_failure_prevents_release(db: Path, tmp_path: Path) -> No
             raise AuditError("disk full")
 
     server = build_server(Settings(db, Policy(RESTRICTED, 2), BrokenLog(tmp_path / "x")))
-    with pytest.raises(Exception) as caught:
-        _call(server, "count_cohort", {})
-    assert "audit unavailable" in str(caught.value)
+    result = _raw(server, "count_cohort", {})
+    assert result.is_error is True
+    assert result.structured_content is None
+    assert "audit_unavailable" in result.content[0].text
 
 
 def test_audit_records_are_appended_not_truncated(tmp_path: Path) -> None:
@@ -382,3 +390,71 @@ def test_audit_write_failure_surfaces_as_audit_error(tmp_path: Path) -> None:
                 duration_ms=1.0,
             )
         )
+
+
+# -- structural error sanitization -----------------------------------------
+
+
+def _wire(server, tool: str, arguments: dict[str, object]):
+    """Run the guard as the transport does, with a next-handler we control."""
+
+    class _Ctx:
+        method = "tools/call"
+        request_id = "wire-test"
+        params = {"name": tool, "arguments": arguments}
+
+    return _Ctx()
+
+
+def test_guard_replaces_any_unmarked_error_result(db: Path, tmp_path: Path) -> None:
+    """The guard must not rely on SDK message wording: any unmarked result is replaced."""
+
+    class FakeNext:
+        def __init__(self, result):
+            self.result = result
+
+        async def __call__(self, ctx):
+            return self.result
+
+    async def call(result):
+        server = _server(tmp_path, db)
+        return await server._wire_guard(_wire(server, "count_cohort", {}), FakeNext(result))
+
+    # A plausible SDK-shaped failure whose text embeds a caller value.
+    leaked = {
+        "content": [{"type": "text", "text": "Error executing tool x: input_value='SECRET-42'"}],
+        "isError": True,
+    }
+    out = asyncio.run(call(leaked))
+    assert out["isError"] is True
+    assert "SECRET-42" not in json.dumps(out)
+    assert out["_meta"]["cdm"]["reason"] == "internal_error"
+
+    # An unmarked success is also not trusted through untouched.
+    out = asyncio.run(call({"content": [], "isError": False, "structuredContent": {"x": 1}}))
+    assert out["isError"] is True
+    assert out["_meta"]["cdm"]["reason"] == "internal_error"
+
+
+def test_guard_passes_through_results_the_server_marked(db: Path, tmp_path: Path) -> None:
+    from clinical_data_mcp.server import _release
+
+    envelope = {
+        "status": "ok",
+        "reason": None,
+        "profile": "restricted",
+        "policy_version": "m3.1",
+        "data": {"patient_count": 5, "filters": {}},
+    }
+    wire = _release(envelope).model_dump(by_alias=True, mode="json", exclude_none=True)
+
+    async def call():
+        server = _server(tmp_path, db)
+
+        class Next:
+            async def __call__(self, ctx):
+                return wire
+
+        return await server._wire_guard(_wire(server, "count_cohort", {}), Next())
+
+    assert asyncio.run(call()) == wire

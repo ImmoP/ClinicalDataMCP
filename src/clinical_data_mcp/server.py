@@ -12,6 +12,7 @@ system.
 
 from __future__ import annotations
 
+import json
 import logging
 import sqlite3
 import sys
@@ -19,10 +20,9 @@ import time
 from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Literal
+from typing import Any, Literal, TypedDict
 
 from mcp.server.mcpserver import Context, MCPServer
-from mcp.server.mcpserver.exceptions import ToolError
 from mcp.types import CallToolResult, TextContent, ToolAnnotations
 
 from clinical_data_mcp import __version__, research
@@ -33,6 +33,17 @@ from clinical_data_mcp.research import InvalidArgument, open_database
 logger = logging.getLogger(__name__)
 
 READ_ONLY = ToolAnnotations(read_only_hint=True)
+
+
+class Envelope(TypedDict):
+    """Every tool returns this; `data` is null whenever `status` is `suppressed`."""
+
+    status: Literal["ok", "suppressed"]
+    reason: str | None
+    profile: str
+    policy_version: str
+    data: dict[str, Any] | None
+
 
 DiseaseGroup = Literal["IPF", "SSc-ILD", "HP", "other ILD"]
 Sex = Literal["female", "male"]
@@ -48,34 +59,68 @@ def _request_id(ctx: Context) -> str:
         return "unknown"
 
 
-def _safe_result(reason: str) -> CallToolResult:
+# Markers this server sets on every result it produced through `_execute`. A result carrying
+# one is ours and already sanitized; anything else is SDK-generated and default-denied.
+_MARKER = "cdm"
+_REASON_CODES = frozenset(
+    {
+        "ok",
+        "unknown_tool",
+        "unknown_argument",
+        "invalid_argument",
+        "malformed_request",
+        "malformed_result",
+        "conflicting_age_filters",
+        "arbitrary_age_interval",
+        "insufficient_cohort",
+        "small_cell",
+        "database_unavailable",
+        "audit_unavailable",
+        "internal_error",
+    }
+)
+
+
+def _refusal(reason: str) -> CallToolResult:
+    """A refusal produced by this server, tagged and free of caller-supplied text."""
+    code = reason if reason in _REASON_CODES else "internal_error"
     return CallToolResult(
-        content=[TextContent(type="text", text=f"request denied ({reason})")], is_error=True
+        content=[TextContent(type="text", text=f"request denied ({code})")],
+        is_error=True,
+        _meta={_MARKER: {"reason": code}},
     )
 
 
-# Messages this server produced deliberately; already free of caller-supplied text.
-SAFE_MESSAGES = frozenset({"database is unavailable", "audit unavailable", "invalid argument"})
+def _release(envelope: dict[str, Any]) -> CallToolResult:
+    """A policy decision, tagged so the wire guard recognises it as ours."""
+    return CallToolResult(
+        content=[TextContent(type="text", text=json.dumps(envelope, sort_keys=True))],
+        structured_content=envelope,
+        is_error=False,
+        _meta={_MARKER: {"status": envelope.get("status", "ok")}},
+    )
 
 
-def _sanitized_reason(text: str) -> str | None:
-    """Classify an SDK-generated error; ``None`` means the message is already safe."""
-    if text.startswith("Unknown tool"):
-        return "unknown_tool"
-    prefix = "Error executing tool "
-    if not text.startswith(prefix):
+def _wire_meta(result: dict[str, Any]) -> dict[str, Any] | None:
+    meta = result.get("_meta")
+    if not isinstance(meta, dict):
         return None
-    _, _, detail = text.partition(": ")
-    if detail.startswith("request denied (") or detail in SAFE_MESSAGES:
-        return None
-    return "invalid_argument"
+    marker = meta.get(_MARKER)
+    return marker if isinstance(marker, dict) else None
+
+
+def _is_ours(result: dict[str, Any]) -> bool:
+    """True for `_release` results and for refusals carrying a known reason code."""
+    marker = _wire_meta(result)
+    if marker is None:
+        return False
+    if result.get("isError"):
+        return marker.get("reason") in _REASON_CODES
+    return marker.get("status") in ("ok", "suppressed")
 
 
 def _safe_wire_result(reason: str) -> dict[str, Any]:
-    """The same refusal in the SDK's internal wire shape, which middleware returns."""
-    return CallToolResult(
-        content=[TextContent(type="text", text=f"request denied ({reason})")], is_error=True
-    ).model_dump(by_alias=True, mode="json", exclude_none=True)
+    return _refusal(reason).model_dump(by_alias=True, mode="json", exclude_none=True)
 
 
 class ClinicalServer(MCPServer):
@@ -145,21 +190,21 @@ class ClinicalServer(MCPServer):
             self.policy.check_arguments(tool, arguments)
         except PolicyError as exc:
             self._audit_soft(str(tool), ctx, "denied", exc.code, started)
-            return _safe_result(exc.code)
+            return _refusal(exc.code)
 
         result = await call_next(ctx)
-        if isinstance(result, dict) and result.get("isError"):
-            text = " ".join(
-                block.get("text", "")
-                for block in result.get("content") or []
-                if isinstance(block, dict)
-            )
-            reason = _sanitized_reason(text)
-            if reason is not None:
-                # The SDK's own rejection echoes the caller's value; replace it.
-                self._audit_soft(str(tool), ctx, "denied", reason, started)
-                return _safe_wire_result(reason)
-        return result
+        if not isinstance(result, dict) or _is_ours(result):
+            return result
+        # Default deny: any result this server did not mark is an SDK-generated failure, whose
+        # text can echo caller-supplied values. Replace it, keeping only a stable code.
+        reason = "internal_error"
+        if result.get("isError"):
+            marker = _wire_meta(result) or {}
+            candidate = marker.get("reason")
+            if isinstance(candidate, str) and candidate in _REASON_CODES:
+                reason = candidate
+        self._audit_soft(str(tool), ctx, "denied", reason, started)
+        return _safe_wire_result(reason)
 
     # -- shared execution path ----------------------------------------------
 
@@ -169,7 +214,7 @@ class ClinicalServer(MCPServer):
         ctx: Context,
         arguments: dict[str, object],
         query: Callable[[sqlite3.Connection], dict[str, Any]],
-    ) -> dict[str, Any]:
+    ) -> CallToolResult:
         """The one path from a tool call to a result: allow-list, query, disclosure, audit.
 
         The check runs here as well as in the wire guard, because an in-process caller can
@@ -180,16 +225,16 @@ class ClinicalServer(MCPServer):
             self.policy.check_arguments(tool, arguments)
         except PolicyError as exc:
             self._audit_soft(tool, ctx, "denied", exc.code, started)
-            raise ToolError(f"request denied ({exc.code})") from None
+            return _refusal(exc.code)
         try:
             with open_database(self.db_path) as connection:
                 payload = query(connection)
         except InvalidArgument:
             self._audit_soft(tool, ctx, "denied", "invalid_argument", started)
-            raise ToolError("invalid argument") from None
+            return _refusal("invalid_argument")
         except (sqlite3.Error, OSError):
             self._audit_soft(tool, ctx, "error", "database_unavailable", started)
-            raise ToolError("database is unavailable") from None
+            return _refusal("database_unavailable")
 
         envelope = self.policy.release(tool, payload)
         decision = "allowed" if envelope["status"] == "ok" else "suppressed"
@@ -197,8 +242,8 @@ class ClinicalServer(MCPServer):
             self._audit(tool, ctx, decision, envelope["reason"] or "ok", started)
         except AuditError:
             # Fail closed: a restricted result is never released un-audited.
-            raise ToolError("audit unavailable") from None
-        return envelope
+            return _refusal("audit_unavailable")
+        return _release(envelope)
 
     # -- tools ---------------------------------------------------------------
 
@@ -209,7 +254,7 @@ class ClinicalServer(MCPServer):
         site_id: str | None = None,
         sex: Sex | None = None,
         age_band: AgeBand | None = None,
-    ) -> dict[str, Any]:
+    ) -> CallToolResult:
         """Count distinct patients matching optional demographic filters."""
         filters = research.Filters(
             disease_group=disease_group, site_id=site_id, sex=sex, age_band=age_band
@@ -236,7 +281,7 @@ class ClinicalServer(MCPServer):
         disease_group: DiseaseGroup | None = None,
         site_id: str | None = None,
         age_band: AgeBand | None = None,
-    ) -> dict[str, Any]:
+    ) -> CallToolResult:
         """Summarize one measure at one visit type, with explicit denominators.
 
         `cohort_patients` match the filters; `eligible_patients` have a visit of the
@@ -270,7 +315,7 @@ class ClinicalServer(MCPServer):
         disease_group: DiseaseGroup | None = None,
         site_id: str | None = None,
         age_band: AgeBand | None = None,
-    ) -> dict[str, Any]:
+    ) -> CallToolResult:
         """Follow-up attendance for the filtered baseline cohort at 6 and 12 months."""
         filters = research.Filters(disease_group=disease_group, site_id=site_id, age_band=age_band)
         arguments = {
@@ -289,7 +334,7 @@ class ClinicalServer(MCPServer):
             lambda c: research.followup_completeness(c, filters),
         )
 
-    def data_quality_summary(self, ctx: Context) -> dict[str, Any]:
+    def data_quality_summary(self, ctx: Context) -> CallToolResult:
         """Aggregate completeness: visits, expected and stored observations.
 
         Explicit nulls and absent source records were both discarded by the ETL, so the

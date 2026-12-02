@@ -57,10 +57,20 @@ prevent disclosure; the database remains read-only; protocol tests and ruff pass
 
 Still open by design: repeated-query differencing, authenticated identity, tamper-proof audit.
 
-## M4: Local LLM integration
+## M4: Local LLM integration (done offline; live run outstanding)
 
-llama.cpp with a quantized Qwen model on loopback, thin MCP client, transcript fixtures,
-documented hardware and quantization choice.
+Delivered: loopback-only model client with native tool-call support, bounded six-call host
+loop, JSON Schema proposal validation, deterministic evidence rendering, `ask` and `probe` CLI
+commands, and end-to-end tests against a real local HTTP mock plus the real MCP server.
+
+Acceptance criteria met: host talks to an actual MCP server; only validated tool calls execute;
+the restricted profile stays enforced; suppressed and denied results end the loop without a
+bypass retry; execution is bounded; responses separate data from infrastructure failures;
+runtime is local-only; ruff and pytest pass.
+
+Outstanding: the live smoke suite against `llama-server` and `Qwen3.5-4B-Q5_K_M` was not run
+because no endpoint or model file was reachable from the development machine. M4 is therefore
+not fully accepted until that run is recorded.
 
 ## M5: Evaluation
 

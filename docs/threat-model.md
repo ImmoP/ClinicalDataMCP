@@ -1,7 +1,8 @@
 # Threat model
 
-Status: M3. The dataset, ETL, read-only MCP server, authorization policy, disclosure rules and
-audit log exist. The ETL is offline batch code and is not exposed to the model.
+Status: M4. The dataset, ETL, read-only MCP server, authorization policy, disclosure rules,
+audit log and local LLM host exist. The host is verified against a mock endpoint; live-model
+verification is outstanding. The ETL is offline batch code and is not exposed to the model.
 
 Scope: a single-user, local-only demonstrator over synthetic data. Out of scope:
 multi-tenant hosting, real clinical data, regulatory compliance claims.
@@ -26,10 +27,10 @@ multi-tenant hosting, real clinical data, regulatory compliance claims.
 | T6 | Database mutated at runtime | `connect_readonly` opens `mode=ro` with foreign keys on; ETL builds into a temp file and atomically replaces the DB | M1 (connection), M3 (permissions) | Operator can edit the file offline |
 | T11 | ETL silently discards malformed or duplicate records | Every rejection recorded with source, record and reason in the report; duplicates counted; fatal errors abort with nothing written | M1 | Report capped at 500 listed rejections (truncation counted) |
 | T7 | Audit log leaks raw records | Events hold timestamp, request id, tool, profile, policy version, decision, reason code and duration only: no identifiers, arguments, results or suppressed sizes | M3 | Local file, not tamper-proof |
-| T8 | Exfiltration via network | Runtime binds loopback only; no telemetry; no cloud SDKs | M4 | Host-level egress control is the operator's job |
+| T8 | Exfiltration via network | Model client refuses non-loopback endpoints, follows no redirects and ignores proxy environment variables; no telemetry or cloud SDKs | M4 | Host-level egress control is still the operator's job |
 | T9 | Path traversal through dataset names | There is no dataset-name input; one database is fixed at startup, and no tool takes a path | M2 | None: no path-shaped input exists |
 | T12 | Model smuggles undeclared arguments or an unsupported enum value | JSON Schema validation plus the static allow-list at the wire and in `_execute`; enum membership checked in `Filters` | M3 | Repeated valid queries can still enumerate cohorts within policy |
-| T14 | SDK validation errors echo caller-supplied values | The wire guard detects SDK-generated error text and replaces it with a stable reason code | M3 | Server-authored messages remain, and are chosen to carry no data |
+| T14 | SDK validation errors echo caller-supplied values | Every server result carries a structural marker; anything unmarked is default-denied and replaced by a stable reason code, with no message-text matching | M3 (hardened in M4) | Server-authored messages remain, and are chosen to carry no data |
 | T15 | A tool registered after startup bypasses policy | Authorization is a static table, not the registry; unknown names are denied | M3 | Requires code change plus restart |
 | T16 | Result released while the audit record failed | `audit.write` raises before return; the tool fails closed with `audit unavailable` | M3 | Refusals still return even if the log is down |
 | T13 | Internal detail leaks through tool errors | Expected failures raise `ToolError` with a short message; SQL, stack traces and filesystem paths are withheld | M2 | Unexpected SDK-level failures return a generic message with no detail |
@@ -45,6 +46,25 @@ enum and injection-like inputs, read-only enforcement, empty cohorts and identif
 `tests/test_protocol.py` runs a real MCP client over stdio: initialize, discovery, input
 schemas, all four tools, malformed and unknown arguments, undeclared arguments, corrupt
 database errors, and clean shutdown.
+
+M4 evidence: `tests/test_host.py` runs the real MCP server over stdio against a scripted local
+HTTP endpoint and checks endpoint validation (non-loopback, credentials, missing port),
+redirect refusal, proxy-ignoring, malformed and oversized model output, schema-violating and
+unknown-tool proposals, suppression and denial termination without retry, the six-call budget,
+timeout handling and clean subprocess exit. `tests/test_policy.py` covers the structural
+default-deny guard.
+
+M4 adds these threats:
+
+| # | Threat | Control | Residual risk |
+| --- | --- | --- | --- |
+| T17 | Model output interpreted as a tool instruction | Only structured `tool_calls` are read; prose is never parsed for tool names or arguments | Model prose may still mislead a human reader |
+| T18 | Host widens access to make the model succeed | Host has no profile, threshold or path input; it never retries a denied or suppressed call | A user can ask a differently worded question in a new process |
+| T19 | Prompt injection inside a tool result steers the model | Results are labelled untrusted data; the loop is bounded and policy is server-side | The model may still echo injected text in prose |
+| T20 | Model endpoint reached off-host | Loopback validation, no redirects, empty proxy handler | An operator can still point the CLI at a different loopback service |
+
+The per-question tool budget is a reliability control, not a defence against differencing
+across separate questions: each `ask` starts a fresh process with no memory of earlier queries.
 
 M3 evidence: `tests/test_policy.py` covers k boundaries (0, 1, k−1, k), contributor counts,
 missing/follow-up subgroups, complementary cells, extrema withholding, nested quality

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import asyncio
 from pathlib import Path
 
 from clinical_data_mcp import __version__
@@ -55,6 +56,16 @@ def _parser() -> argparse.ArgumentParser:
         default=DEFAULT_AUDIT_PATH,
         help="JSONL audit log path (default: data/build/audit.jsonl)",
     )
+
+    from clinical_data_mcp.ask import add_arguments as add_ask_arguments
+
+    add_ask_arguments(commands.add_parser("ask", help="Ask a research question via a local model"))
+
+    from clinical_data_mcp.ask import add_probe_arguments
+
+    add_probe_arguments(
+        commands.add_parser("probe", help="Probe the local model endpoint and tool-calling support")
+    )
     return parser
 
 
@@ -78,6 +89,16 @@ def main(argv: list[str] | None = None) -> int:
     if args.command == "report":
         print(format_summary(load_report(args.report)))
         return 0
+
+    if args.command == "probe":
+        from clinical_data_mcp.ask import probe
+
+        return asyncio.run(probe(args))
+
+    if args.command == "ask":
+        from clinical_data_mcp.ask import run
+
+        return asyncio.run(run(args))
 
     if args.command == "serve":
         from clinical_data_mcp.server import main as serve

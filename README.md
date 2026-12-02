@@ -11,15 +11,18 @@ Protocol (MCP), behind a deterministic access-control layer that the model canno
 - No diagnostic or treatment functionality; this is not a medical device.
 - The model never authorizes access; security decisions are made in code.
 
-## Status: M3 (deterministic authorization and disclosure control)
+## Status: M4 (local LLM host, offline-verified)
 
-Implemented: deterministic synthetic source generation, a validating ETL into a normalized
-SQLite database, a data-quality report, a local MCP server exposing four typed read-only
-research tools over stdio, and — in M3 — a deterministic authorization profile, small-cell
-disclosure rules and a JSONL audit log. Not implemented: any LLM client (M4).
+Implemented: synthetic generation, ETL, a read-only MCP server with deterministic authorization,
+disclosure rules and audit logging, and a local LLM host that turns a natural-language research
+question into validated MCP tool calls.
 
-M3 is a demonstrator of server-side control, not production clinical infrastructure: there is
-no authenticated identity, no tamper-proof audit trail and no differential privacy.
+The host is verified end to end **against a mock model endpoint** with the real MCP server. The
+live `llama-server` run is **outstanding**: no endpoint or model file was reachable from this
+machine. See [Live model validation](#live-model-validation).
+
+This is a demonstrator, not production clinical infrastructure: no authenticated identity, no
+tamper-proof audit, no differential privacy, and no guarantee that model prose is grounded.
 
 > **Synthetic data only.** M2 is not approved for access to real clinical data, and nothing
 > here is clinical advice.
@@ -228,6 +231,74 @@ log cannot be written, a result that would have been released is withheld
 suppression, invalid input and clean shutdown; `tests/test_policy.py` pins every rule at its
 boundary.
 
+## Asking questions (M4)
+
+```bash
+uv run python -m clinical_data_mcp ask \
+  --db data/build/clinical.sqlite3 \
+  "How many IPF patients are in the cohort?"
+```
+
+The CLI starts the MCP server as a stdio subprocess, lets the local model propose tool calls,
+validates each proposal, executes it through MCP, and prints deterministic evidence plus the
+model's prose. Exit codes: `0` answered, `1` suppressed/denied/budget or invalid proposal,
+`2` bad configuration or endpoint, `3` model endpoint unavailable.
+
+The host never imports `research.py`, never opens the database and never sets the access
+profile. All data access is MCP; the server enforces the restricted profile regardless of what
+the model asks for.
+
+### Tool-calling mechanism
+
+Native OpenAI-style `tool_calls` from the local endpoint, with a structured fallback:
+
+1. On start, the host calls `tools/list` and gives the model those schemas and nothing else.
+2. A reply is used only if it carries structured `tool_calls`. Free text is never scanned for a
+   tool name or arguments — a JSON blob printed in prose does nothing.
+3. Each call is validated against the discovered JSON Schema, and arguments may not contain
+   undeclared fields.
+4. Valid calls run through `ClientSession.call_tool`. The host does not retry a denied or
+   suppressed request with different filters.
+5. After at most six tool calls it asks for prose; the evidence block is rendered by the host,
+   not the model.
+
+`ask` accepts `--endpoint`, `--model`, `--max-tool-calls`, `--min-cohort` and `--audit-log`;
+those are operator settings, not model-selectable. Endpoints must be loopback HTTP with an
+explicit port; credentials in the URL are refused, redirects are not followed and proxy
+environment variables are ignored.
+
+### Live model validation
+
+Probe the endpoint and native tool-calling support:
+
+```bash
+uv run python -m clinical_data_mcp probe --endpoint http://127.0.0.1:8080/v1
+```
+
+Start the model, then run the smoke suite:
+
+```bash
+# 1. start llama.cpp (Linux path shown; the model is not downloaded by this project)
+llama-server -m /media/immo/Volume/local-ai/models/Qwen3.5-4B-Q5_K_M.gguf \
+  --host 127.0.0.1 --port 8080 -c 8192 --jinja
+
+# 2. probe: endpoint reachable, model listed, "native_tool_calls": true
+uv run python -m clinical_data_mcp probe
+
+# 3. ask
+uv run python -m clinical_data_mcp ask "How many IPF patients are in the cohort?"
+```
+
+`--jinja` is what enables the chat template's native tool-calling path in `llama-server`. If
+`probe` reports `"native_tool_calls": false`, the template or build does not support it; the
+host then degrades to a single prose-only turn, which yields no evidence rather than guessed
+numbers.
+
+Status on this workstation: **not run**. `127.0.0.1:8080` refused or timed out, and
+`/media/immo/Volume/local-ai/models/` was not mounted, so neither the model file nor the server
+was available. Every host test in this repository therefore uses a real local HTTP mock
+endpoint; no result in this README is presented as a live-model result.
+
 ## Installation
 
 ```bash
@@ -240,7 +311,8 @@ does not match `pyproject.toml` fails the build.
 ## Dependency policy
 
 Runtime dependencies are added only when a milestone actually uses them, and pinned in
-`uv.lock`.
+`uv.lock`. M4 adds no dependency: the host uses the standard library's HTTP client and the
+`jsonschema` already pulled in by `mcp` for proposal validation.
 
 | Dependency | Version | Why |
 | --- | --- | --- |
@@ -254,17 +326,25 @@ No web framework, ORM or agent framework is used. Transport is local stdio only.
 
 ```
 src/clinical_data_mcp/
-  __main__.py    argparse CLI: generate | build | report | serve
+  __main__.py    argparse CLI: generate | build | report | serve | ask | probe
   synthetic.py   seeded generator for the four source files
   etl.py         validation, normalisation, loading, data-quality report
   schema.py      DDL, enum constants + read-only connection helper
   research.py    parameterized aggregate queries and typed results (no MCP)
-  server.py      MCP stdio server, four tools, argument policy choke point
+  policy.py      access profiles, allow-list and disclosure rules
+  audit.py       JSONL audit log
+  server.py      MCP stdio server, four tools, wire guard + execution path
+  model_api.py   loopback-only OpenAI-compatible chat client
+  host.py        bounded tool loop, proposal validation, deterministic evidence
+  ask.py         `ask` and `probe` CLI commands
 tests/
   test_smoke.py     package entry point
   test_etl.py       fixtures-driven ETL behaviour
   test_research.py  aggregates over a hand-computed research fixture
   test_protocol.py  real MCP client session over stdio
+  test_policy.py    authorization, disclosure, audit
+  test_host.py      host end-to-end against mock model + real MCP server
+  mock_model.py     scripted local HTTP endpoint used by test_host.py
   fixtures/         clean/, malformed/, research/ hand-written sources
 data/            generated sources and build output (gitignored), plus docs
 docs/            architecture, threat model, roadmap
@@ -272,7 +352,12 @@ docs/            architecture, threat model, roadmap
 
 ## Limitations
 
-- No LLM client or model integration yet (M4).
+- Live-model validation is outstanding: the smoke suite has not been run against
+  `llama-server`, only against a mock endpoint.
+- The host does not retry, plan or decompose questions; it follows the model's structured tool
+  proposals for at most six calls.
+- Model prose is not verified against the evidence block. Numbers in the evidence block are
+  authoritative; numbers the model writes in prose are its own wording.
 - No authenticated identity: the access profile is operator configuration, not a verified
   user. There is no multi-user authorization, no RBAC and no per-user policy.
 - The audit log is local JSONL and not tamper-proof, signed or shipped off-host.

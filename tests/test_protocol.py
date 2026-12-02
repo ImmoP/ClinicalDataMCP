@@ -282,7 +282,7 @@ def test_protocol_sanitizes_database_errors(tmp_path: Path) -> None:
         result = await session.call_tool("count_cohort", {})
         assert result.is_error is True
         text = " ".join(block.text for block in result.content if block.type == "text")
-        assert "database is unavailable" in text
+        assert "database_unavailable" in text
         assert str(tmp_path) not in text
         assert "Traceback" not in text
 
