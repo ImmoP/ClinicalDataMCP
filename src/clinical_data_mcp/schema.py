@@ -57,6 +57,13 @@ CREATE INDEX idx_observations_measure ON observations (measure);
 """
 
 
+SEX_VALUES = ("female", "male")
+DISEASE_GROUPS = ("IPF", "SSc-ILD", "HP", "other ILD")
+VISIT_TYPES = ("baseline", "6_month", "12_month")
+MEASURE_UNITS = {"fvc": "L", "fvc_percent_predicted": "%", "dlco_percent_predicted": "%"}
+FOLLOWUP_INTERVALS = ("6_month", "12_month")
+
+
 def connect_readonly(path: str | Path) -> sqlite3.Connection:
     """Open an existing database read-only with foreign keys enforced."""
     connection = sqlite3.connect(Path(path).resolve().as_uri() + "?mode=ro", uri=True)

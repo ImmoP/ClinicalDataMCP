@@ -1,0 +1,6 @@
+patient_id,site_id,age_at_baseline,sex,disease_group
+p01,s01,60,female,IPF
+p02,s01,70,male,IPF
+p03,s02,55,female,SSc_ILD
+p04,s02,65,male,HP
+p05,s02,72,male,IPF

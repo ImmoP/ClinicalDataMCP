@@ -46,6 +46,9 @@ def test_clean_fixture_loads_with_expected_counts(tmp_path: Path) -> None:
     assert report["tables"] == {"sites": 2, "patients": 4, "visits": 6, "observations": 18}
     assert report["rejected_records"] == 0
     assert report["missing_observations"] == 1
+    assert report["expected_observations"] == 18
+    assert report["stored_observations"] == 18
+    assert report["absent_observations"] == 0
     assert report["unit_conversions"] == {"fvc_ml_to_l": 2}
     assert report["visits_by_type"] == {"12_month": 1, "6_month": 1, "baseline": 4}
     assert report["patients_by_disease_group"] == {"HP": 1, "IPF": 2, "SSc-ILD": 1}
@@ -240,7 +243,9 @@ def test_report_round_trips_through_file_and_summary(tmp_path: Path) -> None:
     assert load_report(report_path) == report
     summary = format_summary(report)
     assert "sites=2 patients=4 visits=6 observations=18" in summary
-    assert "Missing observations: 1" in summary
+    assert "Explicit null observations: 1" in summary
+    assert "Absent observations at existing visits: 0" in summary
+    assert "Not stored: 0 (1 explicit null, 0 absent)" in summary
     assert "FVC converted from ml to L: 2" in summary
 
     other = tmp_path / "explicit.json"
@@ -300,6 +305,16 @@ def test_generated_dataset_has_documented_shape(tmp_path: Path) -> None:
         "other ILD": 12,
     }
     assert report["rejected_records"] == 0
+    assert report["expected_observations"] == 4050
+    assert report["stored_observations"] == 3754
+    assert report["missing_observations"] == 174
+    assert report["absent_observations"] == 122
+    assert (
+        report["stored_observations"]
+        + report["missing_observations"]
+        + report["absent_observations"]
+        == report["expected_observations"]
+    )
     assert sum(report["visits_by_type"].values()) == report["tables"]["visits"]
 
     with closing(_strict_connection(db)) as connection:

@@ -32,6 +32,9 @@ Notes for M2 aggregates:
 
 - One row per (visit, measurement); a missing measurement is an **absent row**, not a row
   with `NULL`. Queries count rows, never filter `value IS NOT NULL`.
+- The database cannot distinguish an explicit-null source record from a planned observation
+  that never appeared in the source; both become absent rows. M2 reports them as one combined
+  `missing_observations_at_existing_visits` count and says so.
 - Visits are uneven per patient by design; join through `visits` when counting per visit.
 - `visit_date` is TEXT `YYYY-MM-DD` for portability. Prefer `visit_type` for visit-level
   grouping; date arithmetic is available via SQLite date functions but is not needed yet.

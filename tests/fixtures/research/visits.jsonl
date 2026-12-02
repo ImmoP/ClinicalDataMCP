@@ -1,0 +1,10 @@
+{"visit_id": "v01", "patient_id": "p01", "visit_type": "baseline", "visit_date": "2020-01-01"}
+{"visit_id": "v02", "patient_id": "p01", "visit_type": "6_month", "visit_date": "2020-07-01"}
+{"visit_id": "v03", "patient_id": "p01", "visit_type": "12_month", "visit_date": "2021-01-01"}
+{"visit_id": "v04", "patient_id": "p02", "visit_type": "baseline", "visit_date": "2020-02-01"}
+{"visit_id": "v05", "patient_id": "p02", "visit_type": "6_month", "visit_date": "2020-08-01"}
+{"visit_id": "v06", "patient_id": "p03", "visit_type": "baseline", "visit_date": "2020-03-01"}
+{"visit_id": "v07", "patient_id": "p03", "visit_type": "12_month", "visit_date": "2021-03-01"}
+{"visit_id": "v08", "patient_id": "p04", "visit_type": "baseline", "visit_date": "2020-04-01"}
+{"visit_id": "v09", "patient_id": "p05", "visit_type": "baseline", "visit_date": "2020-05-01"}
+{"visit_id": "v10", "patient_id": "p05", "visit_type": "6_month", "visit_date": "2020-11-01"}

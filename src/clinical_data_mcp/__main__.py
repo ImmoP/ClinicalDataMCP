@@ -17,7 +17,7 @@ DEFAULT_REPORT_PATH = Path("data/build/data_quality.json")
 def _parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="clinical-data-mcp",
-        description="Synthetic clinical data generator and ETL (M1).",
+        description="Synthetic clinical data generator, ETL and read-only MCP server.",
     )
     parser.add_argument("--version", action="version", version=__version__)
     commands = parser.add_subparsers(dest="command")
@@ -33,6 +33,9 @@ def _parser() -> argparse.ArgumentParser:
 
     report_parser = commands.add_parser("report", help="Display the data-quality summary")
     report_parser.add_argument("--report", type=Path, default=DEFAULT_REPORT_PATH)
+
+    serve_parser = commands.add_parser("serve", help="Serve read-only MCP tools over stdio")
+    serve_parser.add_argument("--db", type=Path, default=DEFAULT_DB_PATH)
     return parser
 
 
@@ -56,6 +59,11 @@ def main(argv: list[str] | None = None) -> int:
     if args.command == "report":
         print(format_summary(load_report(args.report)))
         return 0
+
+    if args.command == "serve":
+        from clinical_data_mcp.server import main as serve
+
+        return serve(args.db)
 
     parser.print_help()
     print(f"\nclinical-data-mcp {__version__}")

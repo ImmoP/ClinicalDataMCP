@@ -99,8 +99,30 @@ otherwise fail its own ETL. They live in `tests/fixtures/malformed/`, which is a
 | HP | 88 |
 | other ILD | 12 |
 
-By site: s01 180, s02 162, s03 158. Missing observations: 174. Milli-litre conversions: 186.
-Rejections on the clean dataset: 0.
+By site: s01 180, s02 162, s03 158. Milli-litre conversions: 186. Rejections on the clean
+dataset: 0.
+
+### Observation accounting (default seed)
+
+Three measures are planned for every existing visit, so 1350 visits plan 4050 observation
+slots:
+
+| Slots | Count | Source |
+| --- | --- | --- |
+| Stored observations | 3754 | accepted rows in `observations` |
+| Explicit null observations | 174 | source records with `"value": null`, not inserted |
+| Absent observations | 122 | planned slots with no source record at all |
+| **Total planned** | **4050** | 3 × 1350 visits |
+
+The ETL keeps the null and absent counts apart in `data_quality.json`
+(`missing_observations`, `absent_observations`), but the normalized database cannot: both are
+simply an absent row. Only the combined 296 missing observations at existing visits are
+recoverable from SQLite, which is why `data_quality_summary` reports
+`explicit_null_split_available: false`.
+
+Missing visits are a separate matter. 60 patients have no 6-month visit and 90 have no
+12-month visit, so a patient can have fewer than three visits and therefore fewer planned
+slots. Neither count is a missing measurement.
 
 ## What these distributions are not
 

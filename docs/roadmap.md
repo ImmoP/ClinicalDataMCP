@@ -27,15 +27,27 @@ Acceptance criteria: end-to-end generation and build; reproducible database cont
 relational constraints hold; invalid data handled explicitly and never silently dropped;
 milli-litre conversion correct; verifiable quality statistics; ruff and pytest green.
 
-## M2: Typed read-only MCP tools
+## M2: Typed read-only MCP tools (done)
 
-Official MCP Python SDK (pinned), stdio server, four to five tools from
-`docs/architecture.md`, JSON Schema validation, read-only DB connection, contract tests.
+Delivered: official `mcp` SDK 2.3.0 pinned; stdio server at
+`python -m clinical_data_mcp serve`; four aggregate tools (`count_cohort`,
+`summarize_measure`, `followup_completeness`, `data_quality_summary`); JSON Schema inputs and
+structured outputs; read-only connection per call; middleware allow-list; hand-computed
+aggregate tests; and a real MCP client session over stdio in the test suite.
+
+Acceptance criteria: pinned SDK and lockfile; initialization and discovery over the protocol;
+all four tools work over the protocol; aggregates match independent expectations; invalid
+inputs fail safely; the database stays read-only; no identifiers in results; no outbound
+runtime calls; ruff and pytest green.
+
+Not in M2: LLM client, UI, authorization, audit logging, small-cohort suppression.
 
 ## M3: Security and privacy controls
 
 Parameter allow-lists, small-cell suppression, audit logging without raw records, fail-closed
-error handling, adversarial tests for each threat in `docs/threat-model.md`.
+error handling, adversarial tests for each threat in `docs/threat-model.md`. M2 already places
+the choke point (`server.ArgumentPolicy`) and predefined SQL so M3 can enforce a common policy
+before any result is released.
 
 ## M4: Local LLM integration
 

@@ -19,3 +19,14 @@ A superset of `clean/` plus deliberately bad records, one per rejection reason, 
 of three kinds: an accepted record (o01), a null record (o05) and an invalid record (o22), all
 of which must be reported as `duplicate`. Tests assert the exact rejection counts: 23 rejections
 across 4 sources, 7 of them duplicates. Nothing here is real patient data.
+
+## `research/`
+
+Small, hand-written, entirely valid source set for the M2 aggregate tools: 2 sites, 5 patients,
+10 visits and 26 stored observations. It deliberately contains one explicit null observation
+(`o05`, at v02), three absent planned slots (v02's `dlco_percent_predicted`, v07's
+`fvc_percent_predicted`, v09's `dlco_percent_predicted`) and one milli-litre FVC export
+(`o09`, 3100 ml → 3.1 L). Not every patient has every follow-up visit, so absent visits and
+missing measurements can be told apart.
+
+Changing these files means recomputing the expectations in `tests/test_research.py`.

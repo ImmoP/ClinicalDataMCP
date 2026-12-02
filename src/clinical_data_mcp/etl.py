@@ -189,9 +189,12 @@ def build(
     sites = _collect_sites(site_rows, collector)
     patients = _collect_patients(patient_rows, {row["site_id"] for row in sites}, collector)
     visits = _collect_visits(visit_rows, {row["patient_id"] for row in patients}, collector)
-    observations, missing, conversions = _collect_observations(
+    observations, missing, conversions, covered_slots = _collect_observations(
         observation_rows, {row["visit_id"] for row in visits}, collector
     )
+    # Three planned measures per visit, per the schema and data/README.md. The database
+    # cannot tell an explicit null from an absent source record: both are absent rows.
+    expected_observations = 3 * len(visits)
 
     report: dict[str, object] = {
         "tables": {
@@ -204,7 +207,10 @@ def build(
         "rejected_records": collector.rejection_count,
         "rejections": collector.rejections,
         "rejections_truncated": collector.rejection_count - len(collector.rejections),
+        "expected_observations": expected_observations,
+        "stored_observations": len(observations),
         "missing_observations": missing,
+        "absent_observations": expected_observations - covered_slots,
         "unit_conversions": {"fvc_ml_to_l": conversions},
         "visits_by_type": _tally(visits, "visit_type"),
         "patients_by_disease_group": _tally(patients, "disease_group"),
@@ -331,11 +337,12 @@ def _collect_visits(
 
 def _collect_observations(
     rows: list[dict[str, object]], known_visits: set[str], collector: _Collector
-) -> tuple[list[dict[str, object]], int, int]:
+) -> tuple[list[dict[str, object]], int, int, int]:
     stats = collector.stats["observations.jsonl"]
     accepted: dict[str, dict[str, object]] = {}
     seen_ids: set[str] = set()
     filled_slots: set[tuple[str, str]] = set()
+    covered_slots: set[tuple[str, str]] = set()
     missing = 0
     conversions = 0
     for row in rows:
@@ -360,6 +367,9 @@ def _collect_observations(
             collector.reject("observations.jsonl", observation_id, "invalid_measure")
             continue
 
+        # A non-duplicate record with a known visit and a valid measure covers the
+        # planned slot whether or not its value is usable (nulls never fill it).
+        covered_slots.add((visit_id, measure))
         raw_value = row.get("value")
         if raw_value is None or (isinstance(raw_value, str) and not raw_value.strip()):
             # Missing is not invalid, and a null never fills the slot: a later real value wins.
@@ -403,7 +413,7 @@ def _collect_observations(
         }
         filled_slots.add((visit_id, measure))
     stats.accepted = len(accepted)
-    return [accepted[key] for key in sorted(accepted)], missing, conversions
+    return [accepted[key] for key in sorted(accepted)], missing, conversions, len(covered_slots)
 
 
 def _tally(rows: list[dict[str, object]], key: str) -> dict[str, int]:
@@ -491,7 +501,15 @@ def format_summary(report: dict[str, object]) -> str:
         "====================",
         f"Rows loaded: sites={tables['sites']} patients={tables['patients']}"
         f" visits={tables['visits']} observations={tables['observations']}",
-        f"Missing observations: {report['missing_observations']}",
+        f"Expected observations: {report['expected_observations']} (3 per visit)",
+        f"Stored observations: {report['stored_observations']}"
+        f" of {report['expected_observations']}",
+        f"Explicit null observations: {report['missing_observations']}",
+        f"Absent observations at existing visits: {report['absent_observations']}",
+        f"Not stored: {report['expected_observations'] - report['stored_observations']}"
+        f" ({report['missing_observations']} explicit null,"
+        f" {report['absent_observations']} absent)",
+        "A null slot later supplied by a real value is stored once, not counted as missing.",
         f"FVC converted from ml to L: {report['unit_conversions']['fvc_ml_to_l']}",
         f"Rejected records: {report['rejected_records']}"
         + (
