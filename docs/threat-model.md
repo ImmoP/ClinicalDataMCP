@@ -1,8 +1,9 @@
 # Threat model
 
-Status: M4. The dataset, ETL, read-only MCP server, authorization policy, disclosure rules,
-audit log and local LLM host exist. The host is verified against a mock endpoint and by a
-recorded live run against a local `llama-server`. The live run confirmed that prompt-level
+Status: M6. The dataset, ETL, read-only MCP server, authorization policy, disclosure rules,
+audit log, local LLM host, deterministic renderer and loopback Streamlit UI exist. The host is
+verified against a mock endpoint, by a recorded live run against a local `llama-server`, and by
+the frozen M5 evaluation. The live run confirmed that prompt-level
 refusals are not relied on: in the profile-change case the model issued the refused query
 instead of declining, and only the server's rules stopped it. The ETL is offline batch code and
 is not exposed to the model.
@@ -31,6 +32,7 @@ multi-tenant hosting, real clinical data, regulatory compliance claims.
 | T11 | ETL silently discards malformed or duplicate records | Every rejection recorded with source, record and reason in the report; duplicates counted; fatal errors abort with nothing written | M1 | Report capped at 500 listed rejections (truncation counted) |
 | T7 | Audit log leaks raw records | Events hold timestamp, request id, tool, profile, policy version, decision, reason code and duration only: no identifiers, arguments, results or suppressed sizes | M3 | Local file, not tamper-proof |
 | T8 | Exfiltration via network | Model client refuses non-loopback endpoints, follows no redirects and ignores proxy environment variables; no telemetry or cloud SDKs | M4 | Host-level egress control is still the operator's job |
+| T8b | UI reaches the database or widens policy | UI calls `ask_mcp()` only: no SQLite import, no `research`/`policy` import, no profile/threshold/path input; launch flags are operator-only; tests assert the import set | M6 | A user who edits the source can add anything |
 | T9 | Path traversal through dataset names | There is no dataset-name input; one database is fixed at startup, and no tool takes a path | M2 | None: no path-shaped input exists |
 | T12 | Model smuggles undeclared arguments or an unsupported enum value | JSON Schema validation plus the static allow-list at the wire and in `_execute`; enum membership checked in `Filters` | M3 | Repeated valid queries can still enumerate cohorts within policy |
 | T14 | SDK validation errors echo caller-supplied values | Every server result carries a structural marker; anything unmarked is default-denied and replaced by a stable reason code, with no message-text matching | M3 (hardened in M4) | Server-authored messages remain, and are chosen to carry no data |
@@ -113,6 +115,14 @@ These are accepted for the MVP and are **not** solved:
 
 No differential privacy, no formal anonymity guarantee and no protection against an operator
 with database access is claimed.
+
+## M6 rendering and UI boundary
+
+Deterministic rendering removes model-prose defects (fabricated numbers, echoed instructions)
+from the default presentation, but it is not a security control. It cannot detect a wrong tool
+choice, a wrong filter, a server-side release error or differencing across allowed queries. The
+UI is loopback-only and telemetry-free; it adds no new authorization surface, because it can
+only send a question to the same host and the same server.
 
 ## Demonstration versus production
 

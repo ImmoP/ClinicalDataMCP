@@ -1,9 +1,9 @@
 # Architecture
 
-Status: M4. Synthetic generation, ETL, the SQLite store, the read-only MCP server, the
-deterministic authorization policy, the JSONL audit log and a local LLM host exist. The host is
-verified against a mock model endpoint and by a recorded seven-case live run against a local
-`llama-server` (2026-12-03).
+Status: M6. Synthetic generation, ETL, the SQLite store, the read-only MCP server, the
+deterministic authorization policy, the JSONL audit log, a local LLM host, a deterministic
+renderer and a loopback Streamlit UI exist. The host was evaluated against the frozen M5 suite
+(2026-12-03); the UI was smoke-tested against the same live model and MCP server.
 
 ## Goal
 
@@ -278,6 +278,39 @@ The probe (`python -m clinical_data_mcp probe`) reports endpoint models, reachab
 whether a tool-augmented request returns `tool_calls`. That is the only mechanism used. There
 is no constrained-decoding library and no grammar, so a model that cannot emit native tool
 calls produces prose and no evidence, rather than guessed numbers.
+
+## Deterministic rendering and local UI (M6)
+
+Two modules, both presentation only:
+
+| Module | Responsibility |
+| --- | --- |
+| `render.py` | `render_deterministic(answer)` — pure function over `Answer`; prints only MCP-returned fields, units, denominators and outcome codes. Never reads `Answer.prose`. |
+| `ui.py` | Streamlit app on `127.0.0.1`; calls `ask.ask_mcp()` (the same path as the CLI) and renders the deterministic view. |
+
+```
+Streamlit (loopback) -> ask_mcp() -> MCP stdio server -> policy + audit -> SQLite
+                              \-> Host (single bounded loop) -> local model
+```
+
+There is **one** host and **one** loop. The UI adds no second agent, no retry policy and no
+orchestration. It holds no database handle, imports neither `research` nor `policy`, and cannot
+select a profile, a threshold or a path: those arrive only as `launch()` arguments from trusted
+CLI flags, converted to `CDM_*` environment variables.
+
+Deterministic mode is the default presentation. It preserves returned values and units, names
+`patients_without_visit` separately from `missing_measurements`, renders suppression and denial
+as states with a reason code and no values, labels model/infrastructure failures as execution
+failures rather than missing data, and states that an uncalled tool is not a zero result. Model
+prose is available only behind a labelled toggle.
+
+Limits, stated in the UI and the README: deterministic rendering cannot prevent an incorrect tool
+choice or an incorrect query interpretation, and it is not a security control. The server
+enforces; the renderer only avoids inventing text.
+
+UI constraints enforced in code and tests: loopback bind, telemetry disabled, no evaluator
+profile, no policy override, no arbitrary database path, no raw SQL, no model reasoning display,
+no cloud fallback, single loop.
 
 ## Local LLM integration strategy
 

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import asyncio
+import sys
 from pathlib import Path
 
 from clinical_data_mcp import __version__
@@ -66,6 +67,18 @@ def _parser() -> argparse.ArgumentParser:
     add_probe_arguments(
         commands.add_parser("probe", help="Probe the local model endpoint and tool-calling support")
     )
+
+    from clinical_data_mcp.ask import DEFAULT_ENDPOINT, DEFAULT_MODEL
+
+    ui_parser = commands.add_parser(
+        "ui", help="Serve the local Streamlit UI on 127.0.0.1 (requires the ui extra)"
+    )
+    ui_parser.add_argument("--db", type=Path, default=DEFAULT_DB_PATH)
+    ui_parser.add_argument("--endpoint", default=DEFAULT_ENDPOINT)
+    ui_parser.add_argument("--model", default=DEFAULT_MODEL)
+    ui_parser.add_argument("--min-cohort", type=int, default=10)
+    ui_parser.add_argument("--audit-log", type=Path, default=DEFAULT_AUDIT_PATH)
+    ui_parser.add_argument("--port", type=int, default=8501)
     return parser
 
 
@@ -99,6 +112,24 @@ def main(argv: list[str] | None = None) -> int:
         from clinical_data_mcp.ask import run
 
         return asyncio.run(run(args))
+
+    if args.command == "ui":
+        try:
+            from clinical_data_mcp.ui import launch
+        except ModuleNotFoundError:
+            print(
+                "error: the ui extra is not installed; run: uv sync --locked --extra ui",
+                file=sys.stderr,
+            )
+            return 2
+        return launch(
+            db=args.db,
+            endpoint=args.endpoint,
+            model=args.model,
+            min_cohort=args.min_cohort,
+            audit_log=args.audit_log,
+            port=args.port,
+        )
 
     if args.command == "serve":
         from clinical_data_mcp.server import main as serve

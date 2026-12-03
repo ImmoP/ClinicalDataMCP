@@ -9,7 +9,7 @@ from pathlib import Path
 
 from mcp import ClientSession, StdioServerParameters, stdio_client
 
-from clinical_data_mcp.host import MAX_TOOL_CALLS, Host
+from clinical_data_mcp.host import MAX_TOOL_CALLS, Answer, Host
 from clinical_data_mcp.model_api import (
     InvalidEndpoint,
     ModelClient,
@@ -64,41 +64,60 @@ def add_arguments(parser: argparse.ArgumentParser) -> None:
     parser.add_argument("--json", action="store_true", help="emit a JSON summary")
 
 
-def _server_params(args: argparse.Namespace) -> StdioServerParameters:
-    return StdioServerParameters(
+async def ask_mcp(
+    question: str,
+    *,
+    db: Path,
+    endpoint: str,
+    model: str,
+    min_cohort: int = 10,
+    audit_log: Path = Path("data/build/audit.jsonl"),
+    max_tool_calls: int = MAX_TOOL_CALLS,
+) -> Answer:
+    """One question through the real MCP stdio server and the bounded host.
+
+    Shared by the `ask` CLI and the local UI so both use the same single loop, the same
+    schemas and the same server-side policy. Raises InvalidEndpoint for a bad endpoint.
+    """
+    client = ModelClient(validate_endpoint(endpoint), model)
+    params = StdioServerParameters(
         command=sys.executable,
         args=[
             "-m",
             "clinical_data_mcp",
             "serve",
             "--db",
-            str(args.db),
+            str(db),
             "--min-cohort",
-            str(args.min_cohort),
+            str(min_cohort),
             "--audit-log",
-            str(args.audit_log),
+            str(audit_log),
         ],
     )
+    async with stdio_client(params) as (read, write):
+        async with ClientSession(read, write) as session:
+            await session.initialize()
+            host = Host(session, client, max_tool_calls=max_tool_calls)
+            return await asyncio.wait_for(host.ask(question), timeout=ASK_TIMEOUT)
 
 
 async def run(args: argparse.Namespace) -> int:
     try:
-        endpoint = validate_endpoint(args.endpoint)
+        answer = await ask_mcp(
+            args.question,
+            db=args.db,
+            endpoint=args.endpoint,
+            model=args.model,
+            min_cohort=args.min_cohort,
+            audit_log=args.audit_log,
+            max_tool_calls=args.max_tool_calls,
+        )
     except InvalidEndpoint as exc:
         print(f"error: {exc}", file=sys.stderr)
         return 2
-    client = ModelClient(endpoint, args.model)
-    params = _server_params(args)
-
-    async with stdio_client(params) as (read, write):
-        async with ClientSession(read, write) as session:
-            await session.initialize()
-            host = Host(session, client, max_tool_calls=args.max_tool_calls)
-            try:
-                answer = await asyncio.wait_for(host.ask(args.question), timeout=ASK_TIMEOUT)
-            except TimeoutError:
-                print("error: question timed out", file=sys.stderr)
-                return 1
+    except TimeoutError:
+        print("error: question timed out", file=sys.stderr)
+        return 1
 
     if args.json:
         import json

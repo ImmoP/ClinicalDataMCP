@@ -8,6 +8,11 @@ dependencies = [
     "mcp==2.3.0",
 ]
 
+[project.optional-dependencies]
+ui = [
+    "streamlit>=1.41",
+]
+
 [dependency-groups]
 dev = [
     "pytest>=8.3",

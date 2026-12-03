@@ -106,10 +106,27 @@ Targets not met and reported honestly: the frozen run misses every performance t
 adjusted view still misses 100% grounding. This is a completed evaluation, not a system that
 meets all targets.
 
-## M6: Portfolio release
+## M6: Portfolio release (done)
 
-README with demo, screenshots or transcripts, architecture and threat-model writeups,
-reproducible setup instructions, tagged release.
+Delivered: a professional README leading with the working demonstrator; a mermaid architecture
+diagram; real screenshots of the running UI against the live local model and the real MCP server
+(`docs/screenshots/`); a deterministic answer renderer (`render.py`) that is the default UI
+presentation and never uses model prose; a loopback-only Streamlit UI (`ui.py`, optional `ui`
+dependency group) reusing the existing host and `ask_mcp()` path; a terminology note separating
+protected-data disclosure, fabricated claims, instruction echoing, server-side violations, model
+integrity failures and demonstrated differencing risks (`docs/evaluation-interpretation.md`);
+and repository cleanup (optional dependency group in `uv.lock`, CI installs the UI extra,
+`.streamlit/` ignored).
+
+Acceptance criteria met: README with demo and screenshots; working local UI; deterministic answer
+mode; actual screenshots from the running stack; frozen M5 results unchanged; terminology
+accurate and separate from the frozen report; all existing security boundaries preserved (single
+host loop, no direct SQLite access from the UI, no evaluator/profile/override surface); focused
+renderer and UI tests; reproducible installation with no automatic model download; publication
+limitations documented. License selection is left to the operator; no LICENSE file was added and
+nothing was pushed or tagged.
+
+Still open by design: no authenticated identity, no tamper-proof audit, residual differencing.
 
 ## Cross-cutting rules
 
