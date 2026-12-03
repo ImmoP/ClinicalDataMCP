@@ -444,3 +444,20 @@ def test_subprocess_exits_after_one_question(db: Path) -> None:
 def test_host_refuses_more_than_twenty_tool_calls() -> None:
     with pytest.raises(ValueError):
         Host(None, ModelClient("http://127.0.0.1:9/v1", "mock"), max_tool_calls=21)
+
+
+def test_rejected_proposal_never_sends_a_second_system_turn(db: Path) -> None:
+    """A later system turn breaks llama.cpp's chat template; the retry must stay valid."""
+    model = MockModel()
+    model.tool_call("count_cohort", {"age_min": 40})  # rejected: not in the schema
+    model.tool_call("count_cohort", {"disease_group": "IPF"})
+    model.say("Done.")
+    with serve(model):
+        answer = _ask(db, model, "Count IPF patients.", "--min-cohort", "2")
+
+    assert answer.outcome == "ok"
+    assert answer.proposals_rejected == 1
+    assert [item.tool for item in answer.evidence] == ["count_cohort"]
+    for request in model.requests:
+        roles = [message["role"] for message in request["messages"]]
+        assert roles.count("system") == 1, roles

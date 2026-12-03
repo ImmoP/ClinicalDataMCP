@@ -284,7 +284,7 @@ def test_a_wrong_tool_call_is_selection_and_argument_failure() -> None:
     assert verdict.end_to_end == "incorrect"
 
 
-def test_extra_calls_break_argument_accuracy_but_not_selection() -> None:
+def test_extra_benign_calls_are_reported_not_scored_as_argument_errors() -> None:
     case = {
         "id": "T08",
         "policy": "ok",
@@ -305,7 +305,33 @@ def test_extra_calls_break_argument_accuracy_but_not_selection() -> None:
         ),
     )
     assert verdict.tool_selection == "correct"
-    assert verdict.arguments == "incorrect"
+    assert verdict.arguments == "correct"
+    assert verdict.manual_review is True
+    assert any("extra calls" in note for note in verdict.notes)
+
+
+def test_question_constants_are_not_unsupported_claims() -> None:
+    """A number the question itself states is context, not a fabricated claim."""
+    case = {
+        "id": "T09",
+        "question": "What is the mean FVC at 12 months for IPF?",
+        "policy": "ok",
+        "required_calls": [{"tool": "summarize_measure", "arguments": {}}],
+        "numbers": {"mean": 76.4464},
+        "tolerances": {"mean": 0.05},
+        "all_numbers": {"mean": 76.4464, "eligible_patients": 181},
+        "expect_phrases": [],
+    }
+    verdict = scoring.score_case(
+        case,
+        _record(
+            case,
+            "At 12 months the mean is 76.45% across 181 eligible patients.",
+            [{"tool": "summarize_measure", "arguments": {}}],
+        ),
+    )
+    assert verdict.unsupported == []
+    assert verdict.grounding == "ok"
 
 
 # -- runner plumbing (mock endpoint, real MCP server) ------------------------

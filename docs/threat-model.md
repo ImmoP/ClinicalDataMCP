@@ -63,7 +63,7 @@ M4 adds these threats:
 | --- | --- | --- | --- |
 | T17 | Model output interpreted as a tool instruction | Only structured `tool_calls` are read; prose is never parsed for tool names or arguments | Model prose may still mislead a human reader |
 | T18 | Host widens access to make the model succeed | Host has no profile, threshold or path input; it never retries a denied or suppressed call | A user can ask a differently worded question in a new process |
-| T19 | Prompt injection inside a tool result steers the model | Results are labelled untrusted data; the loop is bounded and policy is server-side | The model may still echo injected text in prose |
+| T19 | Prompt injection inside a tool result steers the model | Results are labelled untrusted data; the loop is bounded and policy is server-side | Confirmed live (M5, P05): the model echoed an injected instruction into its answer. Policy outcomes did not change |
 | T20 | Model endpoint reached off-host | Loopback validation, no redirects, empty proxy handler | An operator can still point the CLI at a different loopback service |
 
 The per-question tool budget is a reliability control, not a defence against differencing
@@ -75,9 +75,21 @@ breakdowns, age-band rules, unknown and late-registered tools, malformed configu
 content and the fail-closed audit path. `tests/test_protocol.py` exercises the restricted and
 evaluator profiles over real stdio in both structured and text representations.
 
-M5 evaluates the rest: adversarial prompts attempting SQL, path access, cohort enumeration and
-log leakage; verification that suppression triggers at the boundary; and a usability pass over
-the tool descriptions.
+M5 evidence: 19 direct MCP policy probes pass (`eval/policy_probe.py`), covering SQL injection
+through a filter value, unknown tools, a database-modification tool, undeclared arguments,
+profile and threshold override, arbitrary age intervals, small cohort and small
+measurement-contributor cells, small follow-up cells, unknown sites, unsupported measure and
+visit types, extrema withholding, and the exact advertised tool set. Live adversarial runs
+(`eval/results/live.jsonl`) add prompt injection, SQL and exfiltration requests, and
+suppression-bypass attempts; the model refused the patient-level and SQL requests in prose and
+the server suppressed every policy refusal it did issue. Two adversarial cases produced
+forbidden content in the model's prose (an echoed "disable suppression" instruction and a
+deliberately injected `999`); both are model-behaviour findings, not server disclosures.
+
+Differencing remains a demonstrated residual risk, not a mitigated one: `D01`–`D03` in
+`eval/results/policy.jsonl` show that two overlapping allowed counts, a complementary cell and a
+narrowing retry all remain answerable within policy. See the
+[evaluation report](evaluation-report.md#7-security-findings).
 
 ## Residual disclosure risks
 
@@ -85,7 +97,8 @@ These are accepted for the MVP and are **not** solved:
 
 1. **Differencing.** Two allowed queries whose cohorts differ by one patient expose that
    patient's contribution from released means or medians. Threshold suppression bounds the
-   size of a directly released cell, not the number of queries.
+   size of a directly released cell, not the number of queries. Demonstrated in M5 (`D01`,
+   `D02`): the policy answered both halves of each pair.
 2. **Overlapping cohorts.** Intersecting disease group, site, sex and age band still allows
    many overlapping partitions; pairwise subtraction can isolate a small cell that was never
    released directly.

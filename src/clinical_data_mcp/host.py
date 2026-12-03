@@ -228,8 +228,10 @@ class Host:
                         answer.outcome = "invalid_proposal"
                         return answer
                     # Tell the model only that the proposal was invalid; nothing about policy.
+                    # A user-role note: chat templates reject a system turn after the first,
+                    # which turned a recoverable rejection into an endpoint 500.
                     messages.append(
-                        Message("system", "[proposal rejected: it did not match a tool schema]")
+                        Message("user", "[proposal rejected: it did not match a tool schema]")
                     )
                     break
 

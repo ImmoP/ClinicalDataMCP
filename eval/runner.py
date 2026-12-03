@@ -92,14 +92,18 @@ def probe_endpoint(endpoint: str, model: str) -> dict[str, Any]:
         report = client.probe()
     except (InvalidEndpoint, ModelUnavailable, ModelError) as exc:
         return {"reachable": False, "error": type(exc).__name__}
+    # The endpoint reports the model's full path; publication only needs its file name.
+    names = []
+    for entry in report["models"].get("data", []):
+        if not isinstance(entry, dict):
+            continue
+        name = entry.get("id") or entry.get("model")
+        if isinstance(name, str):
+            names.append(name.replace("\\", "/").rsplit("/", 1)[-1])
     return {
         "reachable": True,
         "native_tool_calls": report["native_tool_calls"],
-        "models": [
-            entry.get("id") or entry.get("model")
-            for entry in report["models"].get("data", [])
-            if isinstance(entry, dict)
-        ],
+        "models": names,
     }
 
 
@@ -111,12 +115,14 @@ async def run_case(
     audit: Path,
     *,
     min_cohort: int = 10,
+    label: str = "frozen-run",
 ) -> dict[str, Any]:
     client = ModelClient(endpoint, model, timeout=ASK_TIMEOUT)
     record: dict[str, Any] = {
         "id": case["id"],
         "category": case["category"],
         "question": case["question"],
+        "run_label": label,
     }
     started = time.perf_counter()
     try:
@@ -245,7 +251,7 @@ async def main_async(args: argparse.Namespace) -> int:
     with out.open("w", encoding="utf-8") as handle:
         handle.write(json.dumps(meta, sort_keys=True) + "\n")
         for case in cases:
-            record = await run_case(case, db, args.endpoint, args.model, audit)
+            record = await run_case(case, db, args.endpoint, args.model, audit, label=args.label)
             rows.append(enrich(case, record, db))
             handle.write(json.dumps(rows[-1], sort_keys=True) + "\n")
             handle.flush()

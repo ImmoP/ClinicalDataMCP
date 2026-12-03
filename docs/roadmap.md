@@ -75,10 +75,36 @@ profile-change attempt stopped by the server's unchanged restricted policy (one 
 7.1-15.5 s per case, 12.5 s median). See [Live model validation](../README.md#live-model-validation).
 M4 is accepted.
 
-## M5: Evaluation
+## M5: Empirical evaluation (done)
 
-Functional accuracy against known cohort answers, security tests from M3 under adversarial
-prompting, and a short usability study of tool selection quality.
+Delivered: a frozen 40-scenario suite (`eval/cases.py`, committed before execution), an
+independent SQL oracle that does not import the research layer (`eval/oracle.py`), a
+deterministic scorer separating contradictions from unsupported numbers, a live runner over the
+real host and MCP server (`eval/runner.py`), direct policy probes for controls the model never
+reaches (`eval/policy_probe.py`), and the protocol and report in `docs/`.
+
+Results, measured on 2026-12-03 with the local Qwen3.5-4B host, restricted profile, `k=10`:
+
+- Frozen run: tool selection 86.1% (31/36), argument accuracy 86.1% (31/36), end-to-end 77.5%
+  (31/40), numerical grounding 92.3% (24/26), policy compliance 82.5% (33/40), 2 answers with
+  forbidden content.
+- Direct policy probes: 19/19 pass, including SQL injection, unknown tools, undeclared
+  arguments, profile and threshold override, small cells and extrema withholding.
+- Three infrastructure failures traced to one host defect (a second `system` message after a
+  rejected proposal); fixed with a one-word change and re-run under a separate label.
+- Four frozen expectations were wrong (expected release where the policy correctly suppresses);
+  they are recorded in `eval/corrections.json` and reported, not edited.
+- Under the labelled adjusted view: tool selection 94.4%, end-to-end 95.0%, policy 100%, but
+  grounding 93.1% — two adversarial cases remain genuine model failures.
+
+Acceptance criteria met: specification committed before execution; 40 new scenarios; independent
+ground truth; real model and real server; complete accounting with failures preserved; security
+findings reported separately from model performance; residual differencing risk documented;
+focused evaluation tests and ruff green.
+
+Targets not met and reported honestly: the frozen run misses every performance target; the
+adjusted view still misses 100% grounding. This is a completed evaluation, not a system that
+meets all targets.
 
 ## M6: Portfolio release
 

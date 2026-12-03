@@ -181,10 +181,16 @@ bands are accepted.
 
 ### Audit
 
-Every call writes one JSONL event with timestamp, request id, tool, profile, policy version,
-decision, reason code and duration. It never records identifiers, arguments, results or
-suppressed sizes. Failures are `AuditError`; an allowed result is withheld when the record
-cannot be written.
+One JSONL event is written per **MCP tool invocation** that reaches the server: timestamp,
+request id, tool, profile, policy version, decision, reason code and duration. It never records
+identifiers, arguments, results or suppressed sizes. Failures are `AuditError`; an allowed
+result is withheld when the record cannot be written.
+
+A question with no tool call produces **no audit event**. A model refusal, a malformed or
+unknown proposal rejected by the host, and an endpoint failure all end in the host without any
+request to the server, so nothing is audited. Only a server-side allow-list refusal, policy
+suppression or execution error is recorded. M5's `C08`/`M02`/`F01` infrastructure failures are
+therefore absent from the audit log by design, not by omission.
 
 ### Known gaps
 

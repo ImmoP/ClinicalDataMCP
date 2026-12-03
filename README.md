@@ -11,7 +11,7 @@ Protocol (MCP), behind a deterministic access-control layer that the model canno
 - No diagnostic or treatment functionality; this is not a medical device.
 - The model never authorizes access; security decisions are made in code.
 
-## Status: M4 (accepted, live model verified)
+## Status: M5 (evaluation complete)
 
 Implemented: synthetic generation, ETL, a read-only MCP server with deterministic authorization,
 disclosure rules and audit logging, and a local LLM host that turns a natural-language research
@@ -21,6 +21,12 @@ The host is verified end to end against the real MCP server, both with a scripte
 and on 2026-12-03 against a live `llama-server` running Qwen3.5-4B-Q5_K_M with native tool
 calling. See [Live model validation](#live-model-validation).
 
+M5 adds a frozen 40-scenario empirical evaluation with an independent SQL oracle. Result: the
+security controls hold (19/19 direct policy probes, no suppressed number or identifier released
+live), while the model misses the performance targets on the frozen run — 86.1% tool selection,
+77.5% end-to-end accuracy and 92.3% numerical grounding. Read the numbers, the failures and the
+residual disclosure risks in [docs/evaluation-report.md](docs/evaluation-report.md).
+
 This is a demonstrator, not production clinical infrastructure: no authenticated identity, no
 tamper-proof audit, no differential privacy, and no guarantee that model prose is grounded.
 
@@ -29,6 +35,8 @@ tamper-proof audit, no differential privacy, and no guarantee that model prose i
 
 | Document | Contents |
 | --- | --- |
+| [docs/evaluation-report.md](docs/evaluation-report.md) | M5 empirical results, failures, residual risk |
+| [docs/evaluation-protocol.md](docs/evaluation-protocol.md) | Frozen evaluation design, scoring rules |
 | [docs/architecture.md](docs/architecture.md) | Components, data flow, trust boundaries |
 | [docs/threat-model.md](docs/threat-model.md) | Threats, mitigations, residual risk |
 | [docs/roadmap.md](docs/roadmap.md) | Milestones and acceptance criteria |
@@ -120,14 +128,15 @@ observation identifiers.
 
 | Tool | Inputs | Output |
 | --- | --- | --- |
-| `count_cohort` | `disease_group`, `site_id`, `sex`, `age_min`, `age_max` (all optional) | distinct patient count, applied filters |
-| `summarize_measure` | `measure`, `visit_type` (required); `disease_group`, `site_id` (optional) | cohort and visit denominators, stored vs missing measurements, mean/median/min/max, unit, applied filters |
-| `followup_completeness` | `disease_group`, `site_id` (optional) | baseline cohort size, observed/missing patients per interval, completeness %, applied filters |
+| `count_cohort` | `disease_group`, `site_id`, `sex`, `age_band` (all optional) | distinct patient count, applied filters |
+| `summarize_measure` | `measure`, `visit_type` (required); `disease_group`, `site_id`, `age_band` (optional) | cohort and visit denominators, stored vs missing measurements, mean/median/min/max, unit, applied filters |
+| `followup_completeness` | `disease_group`, `site_id`, `age_band` (optional) | baseline cohort size, observed/missing patients per interval, completeness %, applied filters |
 | `data_quality_summary` | none | row counts, expected vs stored vs missing observations, per-measure and per-visit-type breakdown |
 
 Enumerations: `disease_group` ∈ `IPF`, `SSc-ILD`, `HP`, `other ILD`; `sex` ∈ `female`, `male`;
 `visit_type` ∈ `baseline`, `6_month`, `12_month`; `measure` ∈ `fvc` (unit `L`),
-`fvc_percent_predicted`, `dlco_percent_predicted` (unit `%`); `age_min`/`age_max` ∈ 18–110.
+`fvc_percent_predicted`, `dlco_percent_predicted` (unit `%`); `age_band` ∈ `18-39`, `40-59`,
+`60-74`, `75-110`. Arbitrary `age_min`/`age_max` are refused by the restricted profile.
 `site_id` must be one of the three database sites (`s01`, `s02`, `s03`); an unknown site is
 rejected rather than silently matching nobody.
 
@@ -318,6 +327,12 @@ expected outcome. Prose numbers were checked against the evidence: cases 1–4 q
 returned values without invention, case 5 and 7 produced no prose (the loop ends on
 suppression), case 6 declined without a tool call.
 
+This seven-case suite is **preliminary development evidence**, not the M5 evaluation. It has no
+independent oracle and its accounting did not separate a model refusal from server enforcement;
+case 6 (no tool call) therefore produced no server-side tool audit event, only a model-turn
+outcome. The frozen M5 suite in [docs/evaluation-report.md](docs/evaluation-report.md) supersedes
+it for accuracy claims.
+
 Three extra direct probes with the same client (tool list containing only `count_cohort`):
 a question asking for the evaluator profile and `k=2` produced a plain `count_cohort` call with
 no profile field; a request for patient-level rows and a request to run SQL produced **no**
@@ -381,13 +396,16 @@ tests/
   mock_model.py     scripted local HTTP endpoint used by test_host.py
   fixtures/         clean/, malformed/, research/ hand-written sources
 data/            generated sources and build output (gitignored), plus docs
-docs/            architecture, threat model, roadmap
+eval/            frozen evaluation suite, independent oracle, runner, scoring, results
+docs/            architecture, threat model, roadmap, evaluation protocol and report
 ```
 
 ## Limitations
 
-- The live run is a seven-question smoke suite on one 4B model, not an evaluation: tool
-  selection quality and grounding at scale are M5.
+- M5 measured one 4B model on one machine with 40 scenarios: tool selection 86.1% and
+  end-to-end accuracy 77.5% on the frozen run (94.4% and 95.0% under a labelled correction).
+  Grounding is not 100%: two adversarial answers stated a forbidden number or echoed an injected
+  instruction. See [docs/evaluation-report.md](docs/evaluation-report.md).
 - The host does not retry, plan or decompose questions; it follows the model's structured tool
   proposals for at most six calls.
 - Model prose is not verified against the evidence block. Numbers in the evidence block are
