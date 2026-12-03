@@ -1,9 +1,9 @@
 # ClinicalDataMCP
 
-A working local-first demonstrator: ask a research question in plain English about a **synthetic**
-interstitial lung disease cohort, and a local open-weight model answers by calling real MCP tools
-over a read-only SQLite database. Every release of a number is decided by deterministic server
-code, never by the model.
+An independent portfolio demonstrator, written outside any institutional or clinical setting: ask a
+research question in plain English about a **synthetic** interstitial lung disease cohort, and a
+local open-weight model answers by calling real MCP tools over a read-only SQLite database. Every
+release of a number is decided by deterministic server code, never by the model.
 
 > **Synthetic data only.** No real patient data, no clinical validation, no medical advice, no
 > GDPR compliance claim, no production authentication, no formal anonymity guarantee.
@@ -313,8 +313,8 @@ stdio.
 
 ## License
 
-**No license has been selected yet.** Adding one requires operator approval. Proposed for a
-portfolio demonstrator of this shape: **MIT**.
+MIT — see [LICENSE](LICENSE), also declared as `license` in `pyproject.toml` and
+`CITATION.cff`. Third-party dependencies keep their own licenses; nothing is relicensed here.
 
 ## Documentation
 

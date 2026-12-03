@@ -1,0 +1,20 @@
+cff-version: 1.2.0
+message: "If you use or reference this software, please cite it using the metadata below."
+title: ClinicalDataMCP
+abstract: >-
+  A local-first research demonstrator that answers plain-language clinical research questions
+  about a synthetic interstitial lung disease cohort using a local open-weight model and
+  deterministic MCP tools over a read-only SQLite database. All data is synthetic; the project
+  is not a clinical application and makes no validated compliance claim.
+authors:
+  - family-names: Primus
+    given-names: Immo
+version: 0.1.0
+license: MIT
+keywords:
+  - medical data science
+  - clinical research
+  - MCP
+  - local LLM
+  - disclosure control
+  - synthetic data
