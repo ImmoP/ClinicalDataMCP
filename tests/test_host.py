@@ -9,7 +9,7 @@ from pathlib import Path
 
 import pytest
 from mcp import ClientSession, StdioServerParameters, stdio_client
-from mock_model import MockModel, serve
+from mock_model import MockModel, Reply, serve
 
 from clinical_data_mcp.etl import build
 from clinical_data_mcp.host import Host
@@ -132,6 +132,63 @@ def test_slow_endpoint_times_out_cleanly(db: Path) -> None:
 
 
 # -- happy path -------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("call", "expected"),
+    [
+        (None, False),
+        ({}, False),
+        ({"tool_calls": []}, False),
+        ({"tool_calls": "count_cohort"}, False),
+        ({"tool_calls": [None]}, False),
+        ({"tool_calls": [{"function": {"name": "count_patients"}}]}, False),
+        ({"tool_calls": [{"function": {"name": "count_cohort"}}]}, False),
+        (
+            {"tool_calls": [{"function": {"name": "count_cohort", "arguments": "[]"}}]},
+            False,
+        ),
+        (
+            {
+                "tool_calls": [
+                    {"function": {"name": "count_cohort", "arguments": '{"site_id": "s01"}'}}
+                ]
+            },
+            False,
+        ),
+        (
+            {
+                "tool_calls": [
+                    {"function": {"name": "count_cohort", "arguments": '{"disease_group": 5}'}}
+                ]
+            },
+            False,
+        ),
+        (
+            {
+                "tool_calls": [
+                    {"function": {"name": "count_cohort", "arguments": '{"disease_group": "IPF"}'}}
+                ]
+            },
+            True,
+        ),
+        (
+            {
+                "tool_calls": [
+                    {"function": {"name": "count_cohort", "arguments": {}}},
+                    {"function": {"name": "count_cohort", "arguments": '{"disease_group": "HP"}'}},
+                ]
+            },
+            True,
+        ),
+    ],
+)
+def test_probe_needs_a_valid_recognised_tool_call(call, expected) -> None:
+    """A `tool_calls` field alone is not native tool-calling support."""
+    model = MockModel()
+    model.replies.append(Reply({"content": "", **(call or {})}))
+    with serve(model) as live:
+        assert ModelClient(live.endpoint, "mock").probe()["native_tool_calls"] is expected
 
 
 def test_native_tool_call_is_forwarded_and_grounded(db: Path) -> None:

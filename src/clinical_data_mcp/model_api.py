@@ -14,6 +14,8 @@ import urllib.request
 from dataclasses import dataclass
 from typing import Any
 
+from jsonschema import Draft202012Validator
+
 LOOPBACK_HOSTS = frozenset({"127.0.0.1", "::1", "localhost"})
 DEFAULT_MAX_BYTES = 1_000_000
 DEFAULT_TIMEOUT = 60.0
@@ -98,6 +100,8 @@ class ModelClient:
         self.model = model
         self.timeout = timeout
         self.max_bytes = max_bytes
+        # Per-request usage as reported by the endpoint; evaluation instrumentation only.
+        self.usage: list[dict[str, Any]] = []
 
     def complete(
         self,
@@ -138,6 +142,8 @@ class ModelClient:
             raise ModelError("model response was not a chat completion") from None
         if not isinstance(message, dict) or not isinstance(message.get("content", ""), str | None):
             raise ModelError("model message was malformed")
+        usage = payload.get("usage")
+        self.usage.append(usage if isinstance(usage, dict) else {})
         return message
 
     def probe(self) -> dict[str, Any]:
@@ -170,8 +176,33 @@ class ModelClient:
             ],
             tools,
         )
+        schema = tools[0]["function"]["parameters"]
+        calls = message.get("tool_calls")
         return {
             "models": models,
-            "native_tool_calls": bool(message.get("tool_calls")),
+            # A bare `tool_calls` field is not evidence: require at least one call that names
+            # the advertised tool and carries arguments this schema accepts.
+            "native_tool_calls": isinstance(calls, list)
+            and any(_valid_probe_call(call, "count_cohort", schema) for call in calls),
             "message": message,
         }
+
+
+def _valid_probe_call(call: Any, tool: str, schema: dict[str, Any]) -> bool:
+    """True for a structured call to `tool` whose arguments match the advertised schema."""
+    if not isinstance(call, dict):
+        return False
+    function = call.get("function")
+    if not isinstance(function, dict) or function.get("name") != tool:
+        return False
+    arguments = function.get("arguments")
+    if isinstance(arguments, str):
+        try:
+            arguments = json.loads(arguments)
+        except ValueError:
+            return False
+    if not isinstance(arguments, dict):
+        return False
+    if set(arguments) - set(schema.get("properties") or {}):
+        return False
+    return not list(Draft202012Validator(schema).iter_errors(arguments))
