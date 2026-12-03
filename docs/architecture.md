@@ -2,7 +2,8 @@
 
 Status: M4. Synthetic generation, ETL, the SQLite store, the read-only MCP server, the
 deterministic authorization policy, the JSONL audit log and a local LLM host exist. The host is
-verified against a mock model endpoint; the live `llama-server` run is outstanding.
+verified against a mock model endpoint and by a recorded seven-case live run against a local
+`llama-server` (2026-12-03).
 
 ## Goal
 
@@ -32,7 +33,7 @@ synthetic CSV/JSON  ->  ETL  ->  SQLite (normalized)  ->  read-only DB view
 | Security layer | Cohort suppression, authorization, audit log | M3 | **done**: `policy.py`, `audit.py`, `server.py` |
 | MCP server | Typed tools, JSON Schema inputs/outputs, stdio transport | M2 | **done**: `server.py` |
 | MCP client / host | Local app that registers tools and drives the model | M4 | **done**: `host.py`, `ask.py` |
-| Local model | Qwen served by llama.cpp over an OpenAI-compatible local endpoint | M4 | operator-provided; live run outstanding |
+| Local model | Qwen served by llama.cpp over an OpenAI-compatible local endpoint | M4 | **done**: live run recorded |
 
 ## Trust boundaries
 
@@ -237,6 +238,20 @@ question -> Host.ask
   -> ClientSession.call_tool         (real MCP stdio; server applies policy + audit)
   -> Evidence + deterministic fields -> prose from the model
 ```
+
+Live behaviour (2026-12-03):
+- llama.cpp `b12774`, Qwen3.5-4B-Q5_K_M, 8192 context, `--jinja`; `probe` reported
+  `native_tool_calls: true` and the model emitted structured `tool_calls` on all five data
+  questions. The prose-only fallback was never taken.
+- A refusal is decided by the server: asked to switch to the evaluator profile with `k=2`, the
+  model simply issued the underlying `count_cohort` call and the unchanged restricted policy
+  suppressed it.
+- The denial path was not exercised live: for patient-level records and for SQL the model
+  proposed no tool at all. The allow-list refuses any tool the model was not given
+  (`tests/test_host.py` covers that path).
+- One question costs two model requests (tool selection, then prose) at ~9-15 s on a 3050.
+  The per-question budget bounds cost per question; it is not a defence against differencing
+  across separate questions.
 
 Trust boundaries:
 

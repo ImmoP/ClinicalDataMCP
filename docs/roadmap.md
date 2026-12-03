@@ -57,7 +57,7 @@ prevent disclosure; the database remains read-only; protocol tests and ruff pass
 
 Still open by design: repeated-query differencing, authenticated identity, tamper-proof audit.
 
-## M4: Local LLM integration (done offline; live run outstanding)
+## M4: Local LLM integration (done)
 
 Delivered: loopback-only model client with native tool-call support, bounded six-call host
 loop, JSON Schema proposal validation, deterministic evidence rendering, `ask` and `probe` CLI
@@ -68,9 +68,12 @@ the restricted profile stays enforced; suppressed and denied results end the loo
 bypass retry; execution is bounded; responses separate data from infrastructure failures;
 runtime is local-only; ruff and pytest pass.
 
-Outstanding: the live smoke suite against `llama-server` and `Qwen3.5-4B-Q5_K_M` was not run
-because no endpoint or model file was reachable from the development machine. M4 is therefore
-not fully accepted until that run is recorded.
+Live acceptance run recorded 2026-12-03 on Windows: llama.cpp `b12774`, Qwen3.5-4B-Q5_K_M,
+`--jinja`, native tool calls available. The seven-case smoke suite passed with correct numbers,
+no bypass of the suppressed case, no tool call for the patient-level or SQL request, and the
+profile-change attempt stopped by the server's unchanged restricted policy (one tool call each,
+7.1-15.5 s per case, 12.5 s median). See [Live model validation](../README.md#live-model-validation).
+M4 is accepted.
 
 ## M5: Evaluation
 

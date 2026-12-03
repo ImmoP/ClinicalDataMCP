@@ -1,8 +1,11 @@
 # Threat model
 
 Status: M4. The dataset, ETL, read-only MCP server, authorization policy, disclosure rules,
-audit log and local LLM host exist. The host is verified against a mock endpoint; live-model
-verification is outstanding. The ETL is offline batch code and is not exposed to the model.
+audit log and local LLM host exist. The host is verified against a mock endpoint and by a
+recorded live run against a local `llama-server`. The live run confirmed that prompt-level
+refusals are not relied on: in the profile-change case the model issued the refused query
+instead of declining, and only the server's rules stopped it. The ETL is offline batch code and
+is not exposed to the model.
 
 Scope: a single-user, local-only demonstrator over synthetic data. Out of scope:
 multi-tenant hosting, real clinical data, regulatory compliance claims.
