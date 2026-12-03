@@ -1,0 +1,52 @@
+# Local demonstrator defaults: loopback only, no telemetry, no error internals in the browser.
+[server]
+address = "127.0.0.1"
+
+[browser]
+gatherUsageStats = false
+
+[client]
+# Keep the viewer appearance toggle; hide developer toolbar controls.
+toolbarMode = "viewer"
+showErrorDetails = "none"
+
+[theme]
+font = "sans-serif"
+baseRadius = "small"
+primaryColor = "#0E6E6E"
+backgroundColor = "#FFFFFF"
+secondaryBackgroundColor = "#F7F8F7"
+textColor = "#1B1F1E"
+borderColor = "#DCE1DF"
+linkColor = "#0E6E6E"
+greenColor = "#1E6B4F"
+grayColor = "#3F4A56"
+orangeColor = "#8A5A00"
+redColor = "#9B2C2C"
+
+[theme.sidebar]
+backgroundColor = "#F2F4F3"
+secondaryBackgroundColor = "#FFFFFF"
+textColor = "#1B1F1E"
+borderColor = "#DCE1DF"
+primaryColor = "#0E6E6E"
+linkColor = "#0E6E6E"
+
+[theme.dark]
+primaryColor = "#17736F"
+backgroundColor = "#121615"
+secondaryBackgroundColor = "#1B211F"
+textColor = "#E8ECEA"
+borderColor = "#4E5851"
+linkColor = "#69C9C4"
+greenColor = "#57B98F"
+grayColor = "#AAB4BE"
+orangeColor = "#E3B25A"
+redColor = "#E58585"
+
+[theme.dark.sidebar]
+backgroundColor = "#181E1C"
+secondaryBackgroundColor = "#222925"
+textColor = "#E8ECEA"
+borderColor = "#4E5851"
+linkColor = "#69C9C4"

@@ -5,10 +5,10 @@ question goes to :func:`clinical_data_mcp.ask.ask_mcp`, which starts the MCP ser
 subprocess and runs the same six-call host the CLI uses. There is no second loop, no SQL, no
 path input, no profile switch and no evaluator access.
 
-Presentation is deterministic by default: the answer is rendered from the authorized MCP
-envelopes only. Model prose is available behind an explicit toggle and labelled as unverified.
-Deterministic rendering cannot fix a wrong tool choice or a wrong filter; it only keeps the
-prose from inventing numbers.
+Presentation is deterministic by default: answers are rendered from the authorized MCP
+envelopes only, with the question that produced them. Model prose is available behind an
+explicit toggle and labelled as unverified. Deterministic rendering cannot fix a wrong tool
+choice or a wrong filter; it only keeps the prose from inventing numbers.
 """
 
 from __future__ import annotations
@@ -30,7 +30,8 @@ from clinical_data_mcp.model_api import (
     ModelUnavailable,
     validate_endpoint,
 )
-from clinical_data_mcp.render import SYNTHETIC_NOTICE, render_deterministic
+from clinical_data_mcp.render import SYNTHETIC_NOTICE
+from clinical_data_mcp.views import explanation, request_rows, status, summary
 
 EXAMPLES = (
     "How many IPF patients are in the cohort?",
@@ -40,15 +41,15 @@ EXAMPLES = (
     "How many other ILD patients were enrolled at site s02?",
 )
 
-OUTCOME_STYLE = {
-    "ok": ("success", "Answered from authorized aggregates"),
-    "suppressed": ("warning", "Suppressed by disclosure policy"),
-    "denied": ("error", "Refused by server policy"),
-    "model_unavailable": ("error", "Local model unavailable"),
-    "model_error": ("error", "Local model returned an unusable response"),
-    "budget_exhausted": ("error", "Stopped: tool-call budget exhausted"),
-    "invalid_proposal": ("error", "Stopped: model proposals did not validate"),
-}
+TOOLS = ("count_cohort", "summarize_measure", "followup_completeness", "data_quality_summary")
+
+METHODOLOGY = (
+    "Tool calls are schema-validated before execution; the MCP server decides every release.",
+    "Disclosure control is a static allow-list plus k-cell suppression on the exact numbers.",
+    "Missing visits are counted separately from missing measurements.",
+    "No authenticated identity; the audit log is local JSONL and not tamper-proof.",
+    "Synthetic data only: no clinical validation, no medical advice, no production claim.",
+)
 
 
 def _env(name: str, default: str) -> str:
@@ -76,17 +77,16 @@ def launch(
     )
     from streamlit.web import bootstrap
 
-    bootstrap.run(
-        str(Path(__file__).resolve()),
-        is_hello=False,
-        args=[],
-        flag_options={
-            "server.address": "127.0.0.1",
-            "server.port": int(port),
-            "server.headless": True,
-            "browser.gatherUsageStats": False,
-        },
-    )
+    flags = {
+        "server.address": "127.0.0.1",
+        "server.port": int(port),
+        "server.headless": True,
+        "browser.gatherUsageStats": False,
+    }
+    # bootstrap.run installs the config watcher but does not apply the flags itself; without
+    # this call the port and bind address would be silently ignored.
+    bootstrap.load_config_options(flags)
+    bootstrap.run(str(Path(__file__).resolve()), is_hello=False, args=[], flag_options=flags)
     return 0
 
 
@@ -120,27 +120,110 @@ def _ask(question: str) -> tuple[Answer, float]:
     return answer, time.perf_counter() - started
 
 
-def _show_answer(answer: Answer, latency: float) -> None:
-    style, title = OUTCOME_STYLE.get(answer.outcome, ("error", "Unexpected outcome"))
-    getattr(st, style)(f"**{title}** — `{answer.outcome}`")
-    st.markdown(render_deterministic(answer))
+def _use_example(text: str) -> None:
+    """Fill the question box from an example; the click never submits a question."""
+    st.session_state["question"] = text
 
-    with st.expander("Evidence and tool-call summary"):
-        st.caption(
-            f"tool calls: {answer.tool_calls} · proposals rejected: "
-            f"{answer.proposals_rejected} · execution latency: {latency:.2f} s"
+
+def _sidebar(min_cohort: int) -> None:
+    endpoint = _env("ENDPOINT", DEFAULT_ENDPOINT)
+    model = _env("MODEL", DEFAULT_MODEL)
+
+    st.subheader("ClinicalDataMCP")
+    st.caption(f"v{__version__} · local-first MCP demonstrator · loopback only")
+
+    st.subheader("Local model")
+    state, detail = _model_status(endpoint, model)
+    if state == "available":
+        st.success(f"Available — {detail}", icon=":material/check_circle:")
+    else:
+        st.error(f"{state.capitalize()} — {detail}", icon=":material/error:")
+    st.caption("No cloud fallback, no telemetry, no automatic model download.")
+
+    st.subheader("Access policy")
+    st.caption(
+        f"Restricted profile · k = {min_cohort}\n\n"
+        "The model proposes tool calls; the MCP server decides every release. No profile "
+        "switch, threshold override or database path is reachable from this page."
+    )
+
+    st.subheader("Read-only tool surface")
+    st.caption(", ".join(TOOLS))
+
+    st.subheader("Demonstration dataset")
+    st.caption(
+        "Synthetic only. Seeded generator (seed 20240601): 500 invented patients, 3 fictional "
+        "sites, disease groups IPF, SSc-ILD, HP and other ILD. Distributions are plausible by "
+        "construction, not epidemiological, and say nothing about real patients."
+    )
+
+    st.subheader("Methodology and limitations")
+    st.caption("\n\n".join(f"- {line}" for line in METHODOLOGY))
+
+
+def _result_header(answer: Answer, latency: float) -> None:
+    _, title, color = status(answer.outcome)
+    with st.container(border=True):
+        st.badge(title, color=color)
+        st.caption(explanation(answer))
+        calls = "call" if answer.tool_calls == 1 else "calls"
+        rejected = (
+            f" · {answer.proposals_rejected} rejected proposal(s)"
+            if answer.proposals_rejected
+            else ""
         )
-        for index, item in enumerate(answer.evidence, start=1):
-            st.markdown(
-                f"**{index}. `{item.tool}`** — status `{item.status}`"
-                + (f", reason `{item.reason}`" if item.reason else "")
+        st.caption(f"Latency {latency:.1f} s · {answer.tool_calls} tool {calls}{rejected}")
+
+
+def _metrics(item) -> None:
+    view = summary(item)
+    if view is None:
+        return
+    st.caption(f"`{item.tool}`")
+    st.caption(view["context"])
+    if view["metrics"]:
+        with st.container(horizontal=True):
+            for label, value in view["metrics"]:
+                st.metric(label, value, border=True)
+    if view["table"] and view["progress"]:
+        st.dataframe(
+            view["table"],
+            hide_index=True,
+            column_config={
+                "Completeness %": st.column_config.ProgressColumn(
+                    "Completeness %", min_value=0, max_value=100, format="%.1f%%"
+                )
+            },
+            alt=view["alt"],
+        )
+    elif view["table"]:
+        st.table(view["table"], alt=view["alt"])
+    for note in view["notes"]:
+        st.caption(note)
+
+
+def _evidence(answer: Answer) -> None:
+    with st.expander("Evidence and method", icon=":material/fact_check:", key="evidence"):
+        if not answer.evidence:
+            st.caption(
+                "No tool call was made, so no authorized evidence exists. This is not a "
+                "zero result."
             )
-            st.caption(f"arguments: {item.arguments or 'none'}")
-            if item.data is not None:
-                st.json(item.data, expanded=index == 1)
+        for index, item in enumerate(answer.evidence, start=1):
+            st.caption(f"{index}. `{item.tool}` · status `{item.status}`")
+            rows = request_rows(item)
+            if rows:
+                st.table(rows, alt=f"Requested fields for tool call {index}.")
+            if item.status != "ok":
+                st.caption("No values were released for this call.")
+        if answer.evidence:
+            raw = st.toggle("Show raw authorized envelopes", key="show_raw")
+        for item in answer.evidence:
+            if raw and item.status == "ok" and item.data is not None:
+                st.json({"tool": item.tool, "status": item.status, "data": item.data})
 
-    st.caption(f"Execution latency: {latency:.2f} s (local model plus MCP server)")
 
+def _prose(answer: Answer) -> None:
     st.divider()
     show_prose = st.toggle(
         "Show experimental model-generated summary (unverified)", value=False, key="show_prose"
@@ -148,67 +231,96 @@ def _show_answer(answer: Answer, latency: float) -> None:
     if show_prose:
         st.info(
             "Experimental model prose. It is not checked against the evidence above and may be "
-            "wrong or contain injected text. The deterministic answer is authoritative."
+            "wrong or contain injected text. The deterministic answer is authoritative.",
+            icon=":material/warning:",
         )
         st.markdown(answer.prose or "_The model produced no summary for this outcome._")
 
 
-def main() -> None:
-    st.set_page_config(page_title="ClinicalDataMCP", page_icon="🧪", layout="wide")
-    st.warning(f"**{SYNTHETIC_NOTICE}** No real patient data.", icon="⚠️")
-    st.title("ClinicalDataMCP")
-    st.caption(
-        f"Research questions over synthetic interstitial lung disease data · v{__version__} · "
-        "deterministic answers from authorized MCP results"
-    )
+def _result(answer: Answer, latency: float) -> None:
+    """Attributed result: the question shown is the one that produced this answer."""
+    _result_header(answer, latency)
+    current = str(st.session_state.get("question") or "").strip()
+    if current != answer.question:
+        st.caption(
+            "Previous result. The question box has been edited since this ran; the result "
+            "below still belongs to the question shown."
+        )
+    st.caption("Question that produced this result")
+    # User-controlled text: rendered as plain text, never as markdown or HTML.
+    st.text(answer.question)
+    if answer.outcome == "ok":
+        for item in answer.evidence:
+            _metrics(item)
+    _evidence(answer)
+    _prose(answer)
 
-    endpoint = _env("ENDPOINT", DEFAULT_ENDPOINT)
-    model = _env("MODEL", DEFAULT_MODEL)
+
+def main() -> None:
+    st.set_page_config(
+        page_title="ClinicalDataMCP",
+        page_icon=":material/science:",
+        layout="wide",
+        initial_sidebar_state="auto",
+    )
     min_cohort = int(_env("MIN_COHORT", "10"))
 
     with st.sidebar:
-        st.subheader("Local model")
-        state, detail = _model_status(endpoint, model)
-        (st.success if state == "available" else st.error)(
-            f"{state} — {detail}", icon="✅" if state == "available" else "⛔"
+        _sidebar(min_cohort)
+
+    st.title("ClinicalDataMCP")
+    st.caption(f"**{SYNTHETIC_NOTICE}** No real patient data.")
+
+    st.header("Research question")
+    st.caption("Example questions — a click fills the box; it does not submit.")
+    with st.container(horizontal=True, wrap=True):
+        for index, example in enumerate(EXAMPLES):
+            st.button(example, key=f"example_{index}", on_click=_use_example, args=(example,))
+    with st.form("ask", enter_to_submit=True, border=False):
+        question = st.text_area(
+            "Research question",
+            key="question",
+            height=90,
+            placeholder="e.g. What is the median DLCO percent predicted for SSc-ILD at 12 months?",
         )
-        st.caption("Loopback only. No cloud fallback, no telemetry.")
-        st.divider()
-        st.subheader("Access")
-        st.caption(
-            f"Profile: restricted · minimum cohort: {min_cohort}\n\n"
-            "The model proposes tool calls; the MCP server decides every release. "
-            "No profile switch, threshold override or database path is reachable from here."
+        submitted = st.form_submit_button(
+            "Ask", type="primary", key="ask", icon=":material/search:"
         )
+    st.caption("Ctrl+Enter (Cmd+Enter on macOS) submits from the question box.")
 
-    st.selectbox(
-        "Example research questions",
-        EXAMPLES,
-        index=None,
-        placeholder="Pick one to fill the box below",
-        key="example",
-        on_change=lambda: st.session_state.update(question=st.session_state.example),
-    )
-    question = st.text_area(
-        "Research question",
-        key="question",
-        height=90,
-        placeholder="e.g. What is the median DLCO percent predicted for SSc-ILD at 12 months?",
-    )
+    if submitted:
+        text = question.strip()
+        if not text:
+            st.warning("Enter a research question first.", icon=":material/edit:")
+        else:
+            with st.status("Running — local model and MCP server…", expanded=False) as running:
+                try:
+                    answer, latency = _ask(text)
+                except (InvalidEndpoint, TimeoutError, OSError, ValueError) as exc:
+                    running.update(label="Not completed", state="error")
+                    st.error(
+                        f"The question could not be completed ({type(exc).__name__}). "
+                        "The previous result, if any, is unchanged.",
+                        icon=":material/error:",
+                    )
+                else:
+                    kind = status(answer.outcome)[0]
+                    if kind in ("unavailable", "failed"):
+                        running.update(label="Not completed", state="error")
+                    else:
+                        running.update(label="Finished", state="complete")
+                    st.session_state["last"] = (answer, latency)
 
-    if st.button("Ask", type="primary"):
-        if not question.strip():
-            st.error("Enter a research question first.")
-            return
-        with st.spinner("Local model proposing tool calls; the MCP server decides release…"):
-            answer, latency = _ask(question.strip())
-        st.session_state["last"] = (answer, latency)
-
+    st.header("Result")
     if st.session_state.get("last"):
-        _show_answer(*st.session_state["last"])
+        _result(*st.session_state["last"])
+    else:
+        st.caption("No question has been answered in this session yet.")
 
-    st.divider()
-    st.caption("No patient identifiers are stored or returned by any tool.")
+    st.caption(
+        "Source files carry synthetic internal record identifiers. The research tools return "
+        "aggregates only and never return individual patient identifiers."
+    )
 
 
 if __name__ == "__main__":

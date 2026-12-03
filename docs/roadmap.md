@@ -115,8 +115,7 @@ presentation and never uses model prose; a loopback-only Streamlit UI (`ui.py`, 
 dependency group) reusing the existing host and `ask_mcp()` path; a terminology note separating
 protected-data disclosure, fabricated claims, instruction echoing, server-side violations, model
 integrity failures and demonstrated differencing risks (`docs/evaluation-interpretation.md`);
-and repository cleanup (optional dependency group in `uv.lock`, CI installs the UI extra,
-`.streamlit/` ignored).
+and repository cleanup (optional dependency group in `uv.lock`, CI installs the UI extra).
 
 Acceptance criteria met: README with demo and screenshots; working local UI; deterministic answer
 mode; actual screenshots from the running stack; frozen M5 results unchanged; terminology
@@ -127,6 +126,24 @@ limitations documented. License selection is left to the operator; no LICENSE fi
 nothing was pushed or tagged.
 
 Still open by design: no authenticated identity, no tamper-proof audit, residual differencing.
+
+## M7: UI refinement (done)
+
+Delivered: a clinical instrument-panel treatment of the existing Streamlit UI with a dual-mode
+theme (`.streamlit/config.toml` now tracked; only `secrets.toml` is ignored); question/result
+attribution taken from `Answer.question`; stale-result labelling when the input changes;
+preservation of the previous result on empty or failed submissions; structured metric, denominator
+and completeness views built from released envelopes only (`views.py`); neutral slate treatment for
+withheld results and distinct denial, infrastructure and execution-failure states; visible example
+buttons replacing the dropdown; native form keyboard submission; a methodology/limitations rail;
+opt-in raw authorized envelopes; and corrected wording about synthetic internal identifiers.
+
+Acceptance criteria met: focused regression tests for attribution, stale results, empty input,
+examples, metric rendering, missing values, suppression and denial, multiple tool results, absence
+of suppressed values, and opt-in prose; Ruff clean on changed files; live smoke queries captured
+from the running stack (authorized aggregate, withheld cohort, data quality). Remaining: the
+pre-existing `tests/test_render.py` lint finding is untouched, and the full suite is deferred to
+the independent security audit.
 
 ## Cross-cutting rules
 

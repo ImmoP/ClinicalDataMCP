@@ -12,11 +12,13 @@ code, never by the model.
 | Screenshots from the running app (real local model, real MCP server) |
 | --- |
 | ![Successful aggregate query](docs/screenshots/01-aggregate.png) |
-| **Aggregate answered from authorized evidence.** `summarize_measure` for IPF at 6 months: denominators, units and missing counts, rendered from the MCP envelope only. |
+| **Aggregate answered from authorized evidence.** `summarize_measure` for IPF at 6 months: mean and median with unit, and denominators that separate an absent visit from a missing measurement. |
 | ![Suppressed small-cohort query](docs/screenshots/02-suppressed.png) |
-| **Suppressed small cohort.** `other ILD` at `s02` is below `k=10`; the server withholds the cell, the UI shows the reason code and no number. |
+| **Withheld small cohort.** `other ILD` at `s02` is below `k=10`; the server withholds the cell and the UI shows the reason code and no number. |
 | ![Data-quality query with evidence](docs/screenshots/03-data-quality.png) |
-| **Data quality and follow-up.** Two tool calls, both released; the evidence panel shows the exact structured results the answer was built from. |
+| **Data quality.** Stored versus expected observations, with per-visit-type denominators, released by the server. |
+| ![Dark appearance](docs/screenshots/dark-mode.png) |
+| **Dark appearance.** The same panel with the dark theme: completeness is encoded by a native progress column from the authorized percentages. |
 
 ## What it demonstrates
 
@@ -188,10 +190,17 @@ The default presentation (UI) is built only from authorized MCP results:
 
 - Preserves returned values, units and denominators exactly.
 - Explains missing observations versus missing visits with the server's own counts.
-- Renders suppression and denial as states with a reason code and no values.
+- Renders suppression and denial as distinct states with a reason code and no values.
 - Labels infrastructure failures as execution failures, explicitly not missing data.
 - States that "no tool call" is not a zero result.
 - Never includes model prose, so it cannot invent a number or echo injected text.
+
+The redesigned UI attributes every result to the question that produced it (`Answer.question`),
+marks a result as previous when the question box has since been edited, and keeps the previous
+result when a submission is empty or fails validation. Structured metric and denominator views
+are built from released envelopes only; the raw authorized envelope stays available behind an
+opt-in technical toggle. Suppressed and denied results render no counts, percentages, scaled bars
+or threshold hints. Appearance follows the light/dark theme in `.streamlit/config.toml`.
 
 Experimental model prose remains available behind a labelled toggle. Deterministic rendering does
 **not** prevent incorrect tool selection or incorrect query interpretation, and it is not a
