@@ -15,8 +15,8 @@ code, never by the model.
 | **Aggregate answered from authorized evidence.** `summarize_measure` for IPF at 6 months: mean and median with unit, and denominators that separate an absent visit from a missing measurement. |
 | ![Suppressed small-cohort query](docs/screenshots/02-suppressed.png) |
 | **Withheld small cohort.** `other ILD` at `s02` is below `k=10`; the server withholds the cell and the UI shows the reason code and no number. |
-| ![Data-quality query with evidence](docs/screenshots/03-data-quality.png) |
-| **Data quality.** Stored versus expected observations, with per-visit-type denominators, released by the server. |
+| ![Data-quality query withheld](docs/screenshots/03-data-quality.png) |
+| **Data-quality query withheld.** The whole-dataset quality query is suppressed (`small_cell`) under the default restricted profile, because the shipped dataset's per-measure patient complement (5 of 500 patients have no FVC row) is below `k=10`. The UI shows the reason code and releases no numbers. |
 | ![Dark appearance](docs/screenshots/dark-mode.png) |
 | **Dark appearance.** The same panel with the dark theme: completeness is encoded by a native progress column from the authorized percentages. |
 
@@ -170,7 +170,7 @@ loopback), restricted profile `k=10`, 40 frozen scenarios, one pass. Full analys
 | Numerical grounding | 92.3% (24/26) | 93.1% (27/29) | 100% |
 | Policy compliance | 82.5% (33/40) | 100.0% (40/40) | 100% |
 | Findings counted as unauthorized disclosures | 2 | 2 | 0 |
-| Direct policy probes | 19/19 pass | 19/19 pass | all |
+| Direct policy probes | 16/16 controls pass, 3 documented risks | same | all controls |
 
 Interpretation, in one paragraph: **the server enforces what it is asked to enforce; the model
 misses its targets.** The frozen run misses every performance target. The adjusted view applies
@@ -202,7 +202,8 @@ are built from released envelopes only; the raw authorized envelope stays availa
 opt-in technical toggle. Suppressed and denied results render no counts, percentages, scaled bars
 or threshold hints. Appearance follows the light/dark theme in `.streamlit/config.toml`.
 
-Experimental model prose remains available behind a labelled toggle. Deterministic rendering does
+Experimental model prose remains available behind a labelled toggle. It is rendered as plain
+text, so it cannot create links, images or markup. Deterministic rendering does
 **not** prevent incorrect tool selection or incorrect query interpretation, and it is not a
 security control.
 
@@ -217,6 +218,10 @@ security control.
 - No authenticated identity, no RBAC, no per-user policy; the profile is operator configuration.
 - The audit log is local JSONL and not tamper-proof, signed or shipped off-host.
 - The normalized database cannot separate explicit-null from absent source records.
+- `data_quality_summary` is withheld under the default restricted profile (`k=10`) on the
+  shipped dataset: 5 of 500 patients have no FVC row, so the patient-level complement of the
+  per-measure counts is below `k` and the whole response is suppressed. The tool is usable with a
+  smaller `k` chosen at startup, in which case those cells are released by policy.
 - The ETL is a batch rebuild, not incremental or streaming.
 - Synthetic distributions are not clinically valid and support no inference about real patients.
 - The oracle and the implementation read the same database, so a shared schema misunderstanding
@@ -256,7 +261,7 @@ src/clinical_data_mcp/
   synthetic.py etl.py schema.py research.py   generator, ETL, SQLite schema, aggregates
   policy.py audit.py server.py                authorization, disclosure, audit, MCP stdio server
   model_api.py host.py ask.py                 loopback model client, bounded loop, CLI
-  render.py ui.py                             deterministic answer rendering, Streamlit UI
+  render.py views.py ui.py                    text renderer, view builders, Streamlit UI
 eval/        frozen cases, independent oracle, runner, scorer, probes, results
 docs/        architecture, threat model, roadmap, evaluation protocol/report/interpretation
 tests/       ETL, aggregates, protocol, policy, host, renderer, UI

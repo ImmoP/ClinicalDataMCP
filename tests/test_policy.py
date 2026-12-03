@@ -12,6 +12,7 @@ from pathlib import Path
 
 import pytest
 
+from clinical_data_mcp import research
 from clinical_data_mcp.audit import AuditError, AuditLog, new_event
 from clinical_data_mcp.etl import build
 from clinical_data_mcp.policy import (
@@ -21,6 +22,7 @@ from clinical_data_mcp.policy import (
     Policy,
     PolicyError,
 )
+from clinical_data_mcp.research import open_database
 from clinical_data_mcp.server import Settings, build_server, settings_from_cli
 
 RESEARCH = Path(__file__).parent / "fixtures" / "research"
@@ -222,6 +224,48 @@ def test_nested_quality_breakdown_is_released_above_k(db: Path, tmp_path: Path) 
     }
 
 
+def test_quality_patient_complement_is_checked_as_a_cell(db: Path, tmp_path: Path) -> None:
+    """A permitted measure count whose complement is below k suppresses the whole response.
+
+    The boundary case: 20 patients, 19 of whom have an FVC row, against k=10. Every directly
+    released cell passes, but `patients - patients_with_measure["fvc"]` is 1.
+    """
+    with open_database(db) as connection:
+        payload = research.data_quality_summary(connection)
+    payload = dict(payload)
+    payload["patients"] = 20
+    payload["patients_with_measure"] = {
+        "fvc": 19,
+        "fvc_percent_predicted": 20,
+        "dlco_percent_predicted": 20,
+    }
+    policy = Policy(RESTRICTED, 10)
+    assert all(not policy._small(cell) for cell in (20, 19, 20, 20))
+    assert policy._small(20 - 19)
+
+    envelope = policy.release("data_quality_summary", payload)
+    assert envelope["status"] == "suppressed"
+    assert envelope["reason"] == "small_cell"
+    assert envelope["data"] is None
+
+
+def test_quality_complement_on_the_shipped_shape_is_suppressed(db: Path, tmp_path: Path) -> None:
+    """The shipped dataset's own numbers: 500 patients, 495 with FVC, so the complement is 5."""
+    with open_database(db) as connection:
+        payload = dict(research.data_quality_summary(connection))
+    payload["patients"] = 500
+    payload["patients_with_measure"] = {
+        "fvc": 495,
+        "fvc_percent_predicted": 489,
+        "dlco_percent_predicted": 495,
+    }
+    envelope = Policy(RESTRICTED, 10).release("data_quality_summary", payload)
+    assert envelope["status"] == "suppressed"
+    assert envelope["data"] is None
+    # A smaller operator-chosen k releases the same payload: no special case for this tool.
+    assert Policy(RESTRICTED, 2).release("data_quality_summary", payload)["status"] == "ok"
+
+
 def test_complementary_cells_are_checked_together(db: Path, tmp_path: Path) -> None:
     server = _server(tmp_path, db, k=4)
     # cohort 5 with eligible 3 and without 2: the complement reveals a 2-patient cell.
@@ -336,6 +380,56 @@ def test_audit_events_contain_no_sensitive_values(db: Path, tmp_path: Path) -> N
     text = json.dumps(fields)
     for forbidden in ("p01", "v01", "o01", "2.48", "1.9", "3.18", str(tmp_path), "SELECT"):
         assert forbidden not in text
+
+
+def test_audit_metadata_is_bounded_for_attacker_controlled_text(tmp_path: Path) -> None:
+    """A hostile tool name or request id cannot grow the audit record without limit."""
+    from clinical_data_mcp.audit import MAX_FIELD_CHARS
+
+    log = AuditLog(tmp_path / "audit.jsonl")
+    log.write(
+        new_event(
+            request_id="R" * 5000,
+            tool="T" * 3000,
+            profile=RESTRICTED,
+            policy_version=POLICY_VERSION,
+            decision="denied",
+            reason="unknown_tool",
+            duration_ms=1.0,
+        )
+    )
+    log.write(
+        new_event(
+            request_id="id\nwith\r\nbreaks",
+            tool="tool with spaces",
+            profile=RESTRICTED,
+            policy_version=POLICY_VERSION,
+            decision="denied",
+            reason="malformed_request",
+            duration_ms=1.0,
+        )
+    )
+    lines = (tmp_path / "audit.jsonl").read_text(encoding="utf-8").splitlines()
+    assert len(lines) == 2
+    first, second = (json.loads(line) for line in lines)
+    assert first["tool"] == "T" * MAX_FIELD_CHARS
+    assert first["request_id"] == "R" * MAX_FIELD_CHARS
+    assert len(lines[0]) < 400
+    # Control characters are stripped, so one event stays one line and remains greppable.
+    assert second["request_id"] == "idwithbreaks"
+    assert second["tool"] == "tool with spaces"
+
+
+def test_audit_bounds_survive_the_server_path(db: Path, tmp_path: Path) -> None:
+    """The server's own refusal path cannot emit an unbounded audit tool name."""
+    from clinical_data_mcp.audit import MAX_FIELD_CHARS
+
+    audit = tmp_path / "audit.jsonl"
+    server = build_server(Settings(db, Policy(RESTRICTED, 2), AuditLog(audit)))
+    _through_wire(server, "Z" * 3000, {})
+    event = json.loads(audit.read_text(encoding="utf-8").splitlines()[-1])
+    assert event["tool"] == "Z" * MAX_FIELD_CHARS
+    assert event["reason"] == "unknown_tool"
 
 
 def test_audit_directory_is_created_at_startup(tmp_path: Path) -> None:

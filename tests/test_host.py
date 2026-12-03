@@ -72,6 +72,9 @@ def _ask(
         "file:///tmp/model",
         "http://user:pass@127.0.0.1:8080/v1",
         "http://127.0.0.1/v1",
+        "http://127.0.0.1:abc/v1",
+        "http://127.0.0.1:99999/v1",
+        "http://[::1:8080/v1",
     ],
 )
 def test_non_loopback_or_malformed_endpoints_are_rejected(endpoint: str) -> None:

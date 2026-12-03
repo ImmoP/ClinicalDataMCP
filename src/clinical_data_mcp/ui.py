@@ -82,6 +82,9 @@ def launch(
         "server.port": int(port),
         "server.headless": True,
         "browser.gatherUsageStats": False,
+        # Pinned here as well as in .streamlit/config.toml: that file is only discovered from
+        # the working directory, so a launch from elsewhere would otherwise show error internals.
+        "client.showErrorDetails": "none",
     }
     # bootstrap.run installs the config watcher but does not apply the flags itself; without
     # this call the port and bind address would be silently ignored.
@@ -234,7 +237,8 @@ def _prose(answer: Answer) -> None:
             "wrong or contain injected text. The deterministic answer is authoritative.",
             icon=":material/warning:",
         )
-        st.markdown(answer.prose or "_The model produced no summary for this outcome._")
+        # Untrusted model output: plain text, so it cannot create links, images or markup.
+        st.text(answer.prose or "The model produced no summary for this outcome.")
 
 
 def _result(answer: Answer, latency: float) -> None:

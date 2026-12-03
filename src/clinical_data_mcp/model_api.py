@@ -46,15 +46,21 @@ class InvalidEndpoint(ValueError):
 
 def validate_endpoint(endpoint: str) -> str:
     """Return the base URL without its trailing slash, or raise InvalidEndpoint."""
-    parsed = urllib.parse.urlsplit(endpoint)
+    try:
+        parsed = urllib.parse.urlsplit(endpoint)
+        host = (parsed.hostname or "").lower()
+        port = parsed.port
+        credentials = bool(parsed.username or parsed.password)
+    except ValueError:
+        # urlsplit/`.port` raise ValueError for a malformed authority or a non-numeric port.
+        raise InvalidEndpoint("endpoint is not a valid URL") from None
     if parsed.scheme not in ("http", "https"):
         raise InvalidEndpoint("endpoint must be an http or https URL")
-    if parsed.username or parsed.password:
+    if credentials:
         raise InvalidEndpoint("endpoint must not carry credentials")
-    host = (parsed.hostname or "").lower()
     if host not in LOOPBACK_HOSTS:
         raise InvalidEndpoint("endpoint must be a loopback address")
-    if not parsed.port:
+    if not port:
         raise InvalidEndpoint("endpoint must name a port")
     return endpoint.rstrip("/")
 

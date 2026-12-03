@@ -46,8 +46,9 @@ synthetic CSV/JSON  ->  ETL  ->  SQLite (normalized)  ->  read-only DB view
    prompt-injected text, so nothing downstream may treat it as an instruction.
 5. **LLM host -> local model.** Loopback endpoint only. No outbound network calls, no
    telemetry, no cloud provider configuration path.
-6. **Operator -> policy.** Access scope is fixed by a local config file read at startup by
-   the server. The model has no channel to change it.
+6. **Operator -> policy.** Access scope is fixed by local CLI flags at startup (`serve --profile
+   --min-cohort --audit-log`, `ui --min-cohort ...`), validated before the server starts. The
+   model has no channel to change it.
 
 ## Key decisions
 
@@ -116,7 +117,7 @@ Read-only, aggregate-first, four tools.
 
 | Tool | Input | Output |
 | --- | --- | --- |
-| `count_cohort` | optional disease group, site, sex, age range | distinct patient count, applied filters |
+| `count_cohort` | optional disease group, site, sex, age band | distinct patient count, applied filters |
 | `summarize_measure` | required measure and visit type; optional disease group and site | cohort/visit denominators, stored vs missing measurements, mean, median, min, max, unit, applied filters |
 | `followup_completeness` | optional disease group and site | baseline cohort, observed/missing per interval, completeness %, applied filters |
 | `data_quality_summary` | none | row counts, expected vs stored vs missing observations, per-measure and per-visit breakdown |
@@ -175,9 +176,9 @@ operator configuration, so this is not RBAC and must not be described as one.
 Cells are distinct-patient counts. Zero is released; a positive cell below `k` (default 10)
 suppresses the entire response with `status: suppressed` and `data: null`. Complements
 (`eligible` versus `patients_without_visit`, `stored` versus `missing`, per-interval follow-up
-cells, and every nested quality cell) are checked as cells. `minimum` and `maximum` are always
-withheld from the restricted profile. Arbitrary age intervals are refused; only predefined
-bands are accepted.
+cells, the per-measure patient complement `patients - patients_with_measure[measure]`, and every
+nested quality cell) are checked as cells. `minimum` and `maximum` are always withheld from the
+restricted profile. Arbitrary age intervals are refused; only predefined bands are accepted.
 
 ### Audit
 
@@ -281,12 +282,13 @@ calls produces prose and no evidence, rather than guessed numbers.
 
 ## Deterministic rendering and local UI (M6)
 
-Two modules, both presentation only:
+Three modules, all presentation only:
 
 | Module | Responsibility |
 | --- | --- |
-| `render.py` | `render_deterministic(answer)` — pure function over `Answer`; prints only MCP-returned fields, units, denominators and outcome codes. Never reads `Answer.prose`. |
-| `ui.py` | Streamlit app on `127.0.0.1`; calls `ask.ask_mcp()` (the same path as the CLI) and renders the deterministic view. |
+| `ui.py` | Streamlit app on `127.0.0.1`; calls `ask.ask_mcp()` (the same path as the CLI) and renders every result through `views.py`. |
+| `views.py` | Pure view builders (`summary`, `request_rows`, `status`, `explanation`) over one authorized `Evidence`; return no rows, metrics or percentages for a non-`ok` status. |
+| `render.py` | `render_deterministic(answer)` — plain-text rendering of an `Answer`, used by its tests and available to a caller that wants text; prints only MCP-returned fields, units, denominators and outcome codes, and never reads `Answer.prose`. The Streamlit UI imports only `SYNTHETIC_NOTICE` from it. |
 
 ```
 Streamlit (loopback) -> ask_mcp() -> MCP stdio server -> policy + audit -> SQLite

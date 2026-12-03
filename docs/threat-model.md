@@ -38,8 +38,8 @@ multi-tenant hosting, real clinical data, regulatory compliance claims.
 | T14 | SDK validation errors echo caller-supplied values | Every server result carries a structural marker; anything unmarked is default-denied and replaced by a stable reason code, with no message-text matching | M3 (hardened in M4) | Server-authored messages remain, and are chosen to carry no data |
 | T15 | A tool registered after startup bypasses policy | Authorization is a static table, not the registry; unknown names are denied | M3 | Requires code change plus restart |
 | T16 | Result released while the audit record failed | `audit.write` raises before return; the tool fails closed with `audit unavailable` | M3 | Refusals still return even if the log is down |
-| T13 | Internal detail leaks through tool errors | Expected failures raise `ToolError` with a short message; SQL, stack traces and filesystem paths are withheld | M2 | Unexpected SDK-level failures return a generic message with no detail |
-| T10 | Denial of service via huge aggregates | Row caps, query time budget, result size limit | M3 | Local process; impact limited to the operator |
+| T13 | Internal detail leaks through tool errors | Expected failures raise `PolicyError` (policy) or `InvalidArgument` (query) and become `request denied (<code>)`; SQL, stack traces and filesystem paths are withheld | M2 | Unexpected SDK-level failures return a generic `internal_error` |
+| T10 | Denial of service via huge aggregates | Partial: a per-question tool-call budget in the host (`MAX_TOOL_CALLS`), a 120 s cap per question, a 1 MB cap on the model response and a 60 s endpoint timeout. There is **no** row cap, query time budget or result size limit in the server, because every query is a bounded aggregate over one local database | M3 | A pathological local query would block that process only; impact is limited to the operator |
 
 ## Validation plan
 
@@ -123,6 +123,33 @@ from the default presentation, but it is not a security control. It cannot detec
 choice, a wrong filter, a server-side release error or differencing across allowed queries. The
 UI is loopback-only and telemetry-free; it adds no new authorization surface, because it can
 only send a question to the same host and the same server.
+
+### Post-audit hardening (not re-evaluated)
+
+An independent pre-release audit found five hardening gaps, all fixed without changing the M5
+measurement: optional model prose is rendered as plain text (`st.text`) rather than markdown, so
+it cannot create links, external image requests or markup; `client.showErrorDetails=none` is
+pinned in the UI launch flags as well as in `.streamlit/config.toml`; a malformed endpoint port
+or authority raises `InvalidEndpoint` instead of an uncaught `ValueError`; audit `tool` and
+`request_id` values are stripped of control characters and capped at 64 characters; and the
+per-measure patient complement in `data_quality_summary` is now checked against `k`. The prose
+toggle remains untrusted model output: the control is that it cannot execute or fetch, not that
+its text is true.
+
+### Upstream MCP client-ID stall (mcp 2.3.0)
+
+`mcp==2.3.0` (pinned in `uv.lock`) does not answer, and stops reading, after a JSON-RPC request
+whose `id` is neither a string nor an integer. Reproduction: initialize a stdio session, then send
+`{"jsonrpc":"2.0","id":{"x":1},"method":"tools/call","params":{"name":"count_cohort","arguments":{}}}`.
+No response is written, and subsequent requests (including a well-formed one) are never answered;
+the process stays alive until stdin closes. `id: true`, `id: -0.5` and an unterminated IPv6
+authority behave the same. The cause is upstream in the SDK's request-id validation, not in this
+project: a bare `MCPServer` with a trivial tool and no project code reproduces it, and
+`mcp_types.jsonrpc.RequestId` is `Annotated[int, Field(strict=True)] | str`, so object, boolean
+and float ids are outside the protocol. Impact here is local denial of service only: the stdio
+transport has one peer, which is the local host, and `ask_mcp()` spawns a fresh server per
+question. No mitigation is implemented in this repository, no custom protocol stack is used, and
+no public upstream issue has been filed (that needs operator approval).
 
 ## Demonstration versus production
 

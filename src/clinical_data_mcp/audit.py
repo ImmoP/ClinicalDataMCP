@@ -20,6 +20,16 @@ logger = logging.getLogger(__name__)
 
 DECISIONS = ("allowed", "denied", "suppressed", "error")
 
+# Audit metadata is bounded: `tool` and `request_id` carry caller-supplied text on the refusal
+# path, and an audit record must not grow with it.
+MAX_FIELD_CHARS = 64
+
+
+def _bounded(value: object) -> str:
+    """A single-line, length-capped string safe to serialize as audit metadata."""
+    text = "".join(char for char in str(value) if char.isprintable())
+    return text[:MAX_FIELD_CHARS] or "unknown"
+
 
 class AuditError(RuntimeError):
     """The audit record could not be persisted; the caller must not disclose."""
@@ -51,8 +61,8 @@ def new_event(
         raise ValueError(f"unknown audit decision: {decision}")
     return AuditEvent(
         timestamp=datetime.now(UTC).isoformat(timespec="milliseconds"),
-        request_id=request_id,
-        tool=tool,
+        request_id=_bounded(request_id),
+        tool=_bounded(tool),
         profile=profile,
         policy_version=policy_version,
         decision=decision,

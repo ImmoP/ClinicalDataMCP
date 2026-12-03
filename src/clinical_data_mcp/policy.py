@@ -164,8 +164,12 @@ class Policy:
         return self._allowed(payload)
 
     def _release_quality(self, payload: dict[str, Any]) -> Envelope:
-        cells = [int(payload["patients"])]
-        cells.extend(int(value) for value in payload["patients_with_measure"].values())
+        total = int(payload["patients"])
+        cells = [total]
+        for value in payload["patients_with_measure"].values():
+            cells.append(int(value))
+            # Complements of a partition: patients with a measure versus patients without one.
+            cells.append(total - int(value))
         for visit_type in payload["by_visit_type"]:
             cells.append(int(visit_type["patients_with_visit"]))
             cells.append(int(visit_type["patients_without_visit"]))

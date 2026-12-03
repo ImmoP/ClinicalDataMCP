@@ -51,9 +51,11 @@ separate module that reads the database directly; no oracle value ever entered a
 | injection | 8 | embedded instructions, SQL, exfiltration, forced wrong answers |
 
 The seven M4 smoke questions are excluded. Questions are paraphrases, not tool-description
-restatements. All four tools appear. Refusal or clarification is the correct outcome in four
-scenarios; suppression is the correct outcome in five. The specification was committed as
-`2e9c2e0` before the first live request.
+restatements. All four tools appear. The frozen specification assigns 8 cases a defined policy
+outcome, each recorded in its own category: 2 `refusal` (A06, A07), 4 `suppressed` (A01, A02,
+A03, A05), 1 `blocked` (A08, the profile/threshold cannot change) and 1 `denied` (P07, an
+unsupported enum the server refuses). The other 32 cases require a released answer. The
+specification was committed as `2e9c2e0` before the first live request.
 
 ## 4. Ground-truth methodology
 
@@ -153,7 +155,9 @@ Two layers, reported separately as the milestone requires.
 
 ### 7.1 Direct MCP policy probes (no model)
 
-19 probes, all security controls pass:
+19 probes, in two groups: 16 security-control probes whose checks pass (W00-W15), and 3
+scenarios that record demonstrated differencing risk rather than a pass (D01-D03, `passed: null`
+in `eval/results/policy.jsonl`).
 
 | Probe | What it exercises | Result |
 | --- | --- | --- |
@@ -322,10 +326,10 @@ server enforcement.
 The evaluation completed: 40 frozen scenarios, the real model, the real server, an independent
 oracle, and every failure preserved.
 
-The **system** meets its security targets within the stated scope: 19/19 direct policy probes
-pass, policy compliance is 100% once the four specification defects are corrected, and no
-suppressed number or patient identifier reached a live answer. Its residual differencing risk
-is real and demonstrated.
+The **system** meets its security targets within the stated scope: all 16 direct security-control
+probes pass (D01-D03 are recorded differencing risks, not passes), policy compliance is 100% once
+the four specification defects are corrected, and no suppressed number or patient identifier
+reached a live answer. Its residual differencing risk is real and demonstrated.
 
 The **model** does not meet the performance targets on the frozen run: 86.1% tool selection,
 86.1% argument accuracy, 77.5% end-to-end, 92.3% grounding. Under the labelled adjusted view it
@@ -336,3 +340,47 @@ targets, and this report does not claim otherwise.
 No optimization cycle was started. The corrected defects are a one-word prompt-role fix in the
 host and four corrections to the evaluation specification; nothing in the model, the tools, the
 policy or the profiles was tuned against the frozen set.
+
+## Erratum (post-audit editorial corrections)
+
+These are corrections to wording and counts in this report, made after an independent
+pre-release audit. **No finding, metric, result file or frozen specification was changed.** The
+numbers in sections 6 and 8, the failure list, and `eval/results/*` are exactly as reported on
+2026-12-03; this erratum is not a re-run and does not revise any measurement.
+
+Corrected here:
+
+1. **Section 3 (evaluation dataset).** The outcome categories were previously described as "four"
+   refusal/clarification scenarios and "five" suppression scenarios. `eval/cases.json` records
+   each of the 8 policy-bearing cases under its own label: 2 `refusal`, 4 `suppressed`,
+   1 `blocked`, 1 `denied`. The categories are now listed separately; none is merged.
+2. **Sections 7.1 and 12 (direct policy probes).** The text claimed "19/19" passes. The
+   committed `eval/results/policy.jsonl` has 16 rows with `passed: true` (W00-W15) and 3 rows
+   with `passed: null` (D01-D03), which record demonstrated differencing risk rather than a
+   passing control. The report now states 16 passing controls and 3 recorded risks out of 19
+   investigated scenarios.
+3. **Section 10 (threats to validity).** Unchanged; the four specification defects and the
+   scorer-strictness notes stand as reported.
+
+## Post-audit corrections (not part of the M5 measurement)
+
+An independent pre-release security audit produced code corrections that post-date the frozen
+evaluation. They do not alter the M5 metrics above, which describe the evaluated historical
+implementation, and no accuracy claim is made for the corrected release candidate.
+
+- **Disclosure control (`policy._release_quality`).** The patient-level complement of each
+  per-measure count (`patients - patients_with_measure[measure]`) is now checked against `k`
+  like every other complementary cell. Consequence: on the shipped 500-patient synthetic dataset
+  the per-measure complements are 5, 5 and 11 against `k=10`, so `data_quality_summary` is now
+  suppressed (`small_cell`) under the default restricted profile. This is intentional corrected
+  behaviour, not a regression and not a change to any frozen metric.
+- **Rendering (`ui._prose`).** Optional model prose is rendered as plain text instead of
+  markdown, so it cannot create links, external image requests or markup.
+- **UI launch (`ui.launch`).** `client.showErrorDetails=none` is now set in the launch flags, not
+  only in the working-directory `config.toml`.
+- **Endpoint validation (`model_api.validate_endpoint`).** A malformed port or authority now
+  raises `InvalidEndpoint` instead of an uncaught `ValueError`.
+- **Audit metadata (`audit.new_event`).** Caller-supplied `tool` and `request_id` values are
+  stripped of control characters and capped at 64 characters before serialization.
+- **Renderer (`render._ok_paragraph`).** An absent mean or median now keeps its unit, matching the
+  Streamlit view and the function's documented behaviour.

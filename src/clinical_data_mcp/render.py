@@ -39,7 +39,8 @@ def _ok_paragraph(item: Evidence) -> str:
         for key in ("mean", "median"):
             value = data.get(key)
             if value is None:
-                stats.append(f"{key} not available")
+                # The unit is preserved even when the statistic is absent, as views.py does.
+                stats.append(f"{key} not available {data['unit']}".rstrip())
             else:
                 stats.append(f"{key}={round(value, 3)} {data['unit']}")
         line += " " + ", ".join(stats) + "."

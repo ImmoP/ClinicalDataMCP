@@ -249,6 +249,22 @@ def test_ui_prose_is_opt_in_and_labelled(tmp_path: Path, db: Path) -> None:
     assert "may be wrong or contain injected text" in text
 
 
+def test_untrusted_prose_is_plain_text_not_markdown(tmp_path: Path, db: Path) -> None:
+    """Model prose cannot build links, images or markup: it renders in the plain-text channel."""
+    payload = "![x](http://192.0.2.10/beacon.png) [click](http://192.0.2.10/x) <b>bold</b>"
+    model = MockModel()
+    with serve(model) as live:
+        app = _ui(tmp_path, db, live.endpoint).run()
+        model.tool_call("count_cohort", {})
+        model.say(payload)
+        _ask(app, "How many patients?")
+        app.toggle(key="show_prose").set_value(True).run()
+
+    assert not app.exception
+    assert any(element.value == payload for element in app.text)
+    assert all(payload not in element.value for element in app.markdown)
+
+
 def test_raw_envelopes_are_opt_in_and_never_released_for_suppression(
     tmp_path: Path, db: Path
 ) -> None:
@@ -287,6 +303,8 @@ def test_launch_binds_loopback_and_disables_telemetry(monkeypatch, tmp_path: Pat
     assert flags["server.address"] == "127.0.0.1"
     assert flags["server.port"] == 8599
     assert flags["browser.gatherUsageStats"] is False
+    # Pinned in the launch flags, not only in the cwd-relative .streamlit/config.toml.
+    assert flags["client.showErrorDetails"] == "none"
     assert os.environ["STREAMLIT_BROWSER_GATHER_USAGE_STATS"] == "false"
     assert os.environ["CDM_MIN_COHORT"] == "10"
     assert Path(captured["script"]).name == "ui.py"

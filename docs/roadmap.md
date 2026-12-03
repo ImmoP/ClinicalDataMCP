@@ -88,8 +88,10 @@ Results, measured on 2026-12-03 with the local Qwen3.5-4B host, restricted profi
 - Frozen run: tool selection 86.1% (31/36), argument accuracy 86.1% (31/36), end-to-end 77.5%
   (31/40), numerical grounding 92.3% (24/26), policy compliance 82.5% (33/40), 2 answers with
   forbidden content.
-- Direct policy probes: 19/19 pass, including SQL injection, unknown tools, undeclared
-  arguments, profile and threshold override, small cells and extrema withholding.
+- Direct policy probes: 16 security-control probes pass (W00-W15), covering SQL injection,
+  unknown tools, undeclared arguments, profile and threshold override, small cells and extrema
+  withholding; 3 further scenarios (D01-D03) record demonstrated differencing risk rather than a
+  pass, out of 19 investigated in total.
 - Three infrastructure failures traced to one host defect (a second `system` message after a
   rejected proposal); fixed with a one-word change and re-run under a separate label.
 - Four frozen expectations were wrong (expected release where the policy correctly suppresses);
